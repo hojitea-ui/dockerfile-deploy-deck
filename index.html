@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="ko" data-mode="reader">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>Dockerfile로 다시 배포하기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style id="deckcss">
+/* VOICE work: 조별 학습 발표 자료, 강의실 화면에 띄우는 덱
+   IDEA 배포 파이프라인 화면: 환경마다 색(dev 남색, staging 주황, production 초록), 멈춰 세우는 자리는 노란 게이트
+   PICTURE 슬라이드마다 직접 눌러 보는 장치(빌드 방식 전환, ignore 두 번 거르기, 빌드 로그, 사진 OCR, 컨테이너 다시 띄우기, 퀴즈)
+   COLOUR 흰 바탕 #FBFBF9, 먹색 #15181F, 환경 3색 + 게이트 노랑
+   TYPE 한글은 전부 Noto Sans KR, 영문 코드 줄만 JetBrains Mono
+   LAYOUT 1280x720 캔버스를 화면에 맞춰 축소·확대, 아래에 진행 막대, 노트·발표자 보기는 캔버스 밖 */
+:root{color-scheme:light;--bg:#FBFBF9;--ink:#15181F;--sub:#4A5160;--line:#D9DCE2;--panel:#F0F1F4;--dark:#15181F;--dev:#4357C9;--stg:#C9561A;--prd:#11784F;--gate:#F4C430;--bad:#B9302A;--good:#11784F;--kr:'Noto Sans KR',sans-serif;--mono:'JetBrains Mono',Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:#23262E;color:var(--ink);font-family:var(--kr);word-break:keep-all;overflow:hidden}
+button{font-family:var(--kr);word-break:keep-all}
+p,li,h1,h2,h3,td,th,span,div{word-break:keep-all}
+#app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
+#stage{position:relative;overflow:hidden;grid-column:1;grid-row:1}
+#canvas{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(var(--s,1));box-shadow:0 10px 40px rgba(0,0,0,.35);background:var(--bg)}
+#bar{position:absolute;left:0;top:0;height:5px;background:var(--gate);z-index:5;transition:width .3s}
+.slide{position:absolute;inset:0;background:var(--bg);padding:50px 72px 66px;display:none;flex-direction:column;overflow:hidden}
+.slide.on{display:flex;animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.slide.dark{background:var(--dark);color:#EEF0F4}
+.notes{display:none}
+.foot{position:absolute;left:72px;right:72px;bottom:22px;display:flex;justify-content:space-between;font-size:14px;color:#8A90A0}
+.dark .foot{color:#7B8194}
+h1{font-size:58px;font-weight:900;line-height:1.22;margin:0}
+h2{font-size:36px;font-weight:800;line-height:1.28;margin:0 0 8px}
+h3{font-size:24px;font-weight:800;line-height:1.35;margin:0 0 8px}
+p{margin:0}
+.lead{font-size:21px;line-height:1.55;color:var(--sub);margin:0 0 22px}
+.dark .lead{color:#B9BFCC}
+.kick{font-size:17px;font-weight:700;color:var(--stg);margin-bottom:10px}
+.dark .kick{color:var(--gate)}
+code,.code{font-family:var(--mono);font-size:.86em;background:#E9EBF0;padding:1px 6px;border-radius:5px;word-break:normal;overflow-wrap:anywhere}
+.dark code{background:#2C313C;color:#F1F2F5}
+pre.cmd{font-family:var(--mono);font-size:15px;line-height:1.65;background:#15181F;color:#E4E7EE;padding:16px 20px;border-radius:10px;margin:0;white-space:pre;overflow:hidden}
+pre.cmd .c{color:#7F889A}
+.row{display:flex;gap:24px}
+.col{display:flex;flex-direction:column;gap:14px;flex:1}
+.grow{flex:1}
+.card{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:18px 20px}
+.card p{font-size:19px;line-height:1.5;color:var(--sub)}
+.card h3{font-size:22px}
+.call{border-left:5px solid var(--gate);background:#FFF8E1;padding:12px 16px;border-radius:0 10px 10px 0;font-size:18px;line-height:1.5}
+.call.red{border-color:var(--bad);background:#FBEDEC}
+.call.green{border-color:var(--good);background:#EAF5F0}
+.btn{font-size:16px;font-weight:700;padding:8px 16px;border-radius:9px;border:1.5px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{border-color:var(--ink)}
+.dark .btn.ghost{color:#EEF0F4;border-color:#4A5060}
+.btn:focus-visible,.opt:focus-visible,.chip:focus-visible{outline:3px solid var(--gate);outline-offset:2px}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font-size:16px;font-weight:700;padding:8px 16px;border:0;background:#fff;cursor:pointer;color:var(--ink)}
+.seg button+button{border-left:1.5px solid var(--line)}
+.seg button.on{background:var(--ink);color:#fff}
+.dev{--c:var(--dev)}.stg{--c:var(--stg)}.prd{--c:var(--prd)}
+.envtag{display:inline-block;font-size:15px;font-weight:800;color:#fff;background:var(--c);padding:3px 10px;border-radius:6px}
+/* 표지 */
+.cover-flow{display:flex;align-items:center;gap:0;margin-top:46px}
+.cf-node{border-radius:14px;padding:16px 20px;background:#1F232C;border:2px solid var(--c);width:250px;animation:pop .5s ease both}
+.cf-node b{display:block;font-size:24px;color:#fff}
+.cf-node span{font-size:16px;color:#AEB4C2}
+.cf-gate{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;animation:pop .5s ease both}
+.cf-gate i{font-style:normal;font-size:15px;font-weight:700;color:#15181F;background:var(--gate);padding:4px 10px;border-radius:999px}
+.cf-gate s{display:block;width:100%;height:3px;background:linear-gradient(90deg,#3A3F4B,var(--gate),#3A3F4B);text-decoration:none}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.byline{margin-top:auto;font-size:20px;color:#B9BFCC;outline:none;border-bottom:1px dashed #4A5060;align-self:flex-start;padding-bottom:4px}
+/* 문제 제기 데모 */
+.demo{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.lane{display:flex;align-items:center;gap:10px;min-height:150px}
+.box{border:2px solid var(--c,#9AA1B0);border-radius:12px;padding:12px 14px;flex:1;background:#fff;transition:opacity .3s}
+.box b{display:block;font-size:19px}
+.box span{font-size:15px;color:var(--sub)}
+.arrow{font-size:26px;color:#9AA1B0;flex:none}
+.bug{font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;display:inline-block;margin-top:8px}
+.bug.bad{background:#FBEDEC;color:var(--bad)}
+.bug.ok{background:#EAF5F0;color:var(--good)}
+/* 환경 표 */
+table.env{width:100%;border-collapse:collapse;font-size:19px}
+table.env th,table.env td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+table.env th:first-child,table.env td:first-child{width:150px;color:var(--sub);font-weight:700;font-size:17px}
+table.env thead th{cursor:pointer;border-bottom:3px solid var(--c,var(--line))}
+table.env thead th .envtag{font-size:18px}
+table.env td,table.env th{transition:opacity .25s,background .25s}
+table.env.f td.dim,table.env.f th.dim{opacity:.28}
+table.env.f td.hl{background:#FFF8E1}
+/* 퀴즈 */
+.quiz{display:flex;flex-direction:column;gap:14px;flex:1}
+.qhead{display:flex;align-items:center;gap:10px}
+.qtag{font-size:16px;font-weight:800;padding:5px 12px;border-radius:999px;background:var(--gate);color:#15181F}
+.qtag.custom{background:#E3E7FB;color:#2B3A8F}
+.tleft{font-size:18px;font-weight:800;color:var(--stg);min-width:70px}
+.qq{font-size:29px;font-weight:800;line-height:1.38;margin:2px 0 4px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opts.one{grid-template-columns:1fr}
+.opt{display:flex;gap:14px;align-items:flex-start;text-align:left;font-size:20px;line-height:1.45;padding:15px 18px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink);transition:border-color .2s,background .2s,opacity .2s}
+.opt:hover{border-color:#9AA1B0}
+.opt>b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--panel);font-size:17px}
+.opt.right{border-color:var(--good);background:#EAF5F0}.opt.right>b{background:var(--good);color:#fff}
+.opt.wrong{border-color:var(--bad);background:#FBEDEC}.opt.wrong>b{background:var(--bad);color:#fff}
+.opt.dim{opacity:.45}
+.opt code{font-size:15px;display:inline-block;background:#15181F;color:#E4E7EE;padding:8px 10px;line-height:1.5}
+.ex{font-size:19px;line-height:1.55;padding:12px 16px;border-left:5px solid var(--good);background:#EAF5F0;border-radius:0 10px 10px 0}
+.award{display:flex;gap:8px;align-items:center;font-size:16px;flex-wrap:wrap;color:var(--sub)}
+.chip{font-size:16px;font-weight:700;padding:6px 14px;border-radius:999px;border:1.5px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.timeup{animation:blink 1s ease 2}
+@keyframes blink{50%{background:var(--gate)}}
+/* 순서 퀴즈 */
+.olist{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.oitem{display:flex;gap:14px;align-items:center;text-align:left;font-size:20px;line-height:1.4;padding:14px 16px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink)}
+.oitem>b{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--panel);font-size:18px;color:#9AA1B0}
+.oitem.set>b{background:var(--ink);color:#fff}
+.oitem.right{border-color:var(--good);background:#EAF5F0}
+.oitem.wrong{border-color:var(--bad);background:#FBEDEC}
+.oitem small{display:block;font-size:15px;color:var(--good);font-weight:700}
+.oitem.wrong small{color:var(--bad)}
+/* 분류 퀴즈 */
+.pool{display:flex;flex-wrap:wrap;gap:10px;min-height:56px;padding:12px;border:2px dashed var(--line);border-radius:12px;cursor:pointer}
+.bins{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1}
+.bin{border:2px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;cursor:pointer;background:#fff}
+.bin h3{font-size:19px;margin:0}
+.bin .inner{display:flex;flex-wrap:wrap;gap:10px}
+.bin.target,.pool.target{border-color:var(--dev);background:#F1F3FD}
+.sitem{font-size:17px;font-weight:500;padding:8px 14px;border-radius:10px;border:1.5px solid #B9BFCC;background:#fff;cursor:pointer;color:var(--ink);text-align:left}
+.sitem.sel{border-color:var(--dev);box-shadow:0 0 0 3px #C9D0F6}
+.sitem.right{border-color:var(--good);background:#EAF5F0}
+.sitem.wrong{border-color:var(--bad);background:#FBEDEC}
+/* 파이프라인 */
+.pipe{display:flex;flex-direction:column;gap:14px}
+.prow{display:flex;align-items:stretch;gap:8px}
+.plabel{width:118px;flex:none;font-size:15px;font-weight:700;color:var(--sub);display:flex;align-items:center}
+.pn{flex:1;border:2px solid #C5CAD4;border-radius:12px;padding:16px 12px 14px;background:#fff;transition:all .3s;position:relative}
+.pn b{display:block;font-size:17px;line-height:1.3}
+.pn span{font-size:14px;color:var(--sub)}
+.pn.gate{background:#FFF6D6;border-color:#E2B21F}
+.pn.gate::before{content:'';position:absolute;left:-2px;right:-2px;top:-2px;height:7px;border-radius:12px 12px 0 0;background:repeating-linear-gradient(135deg,#15181F 0 8px,var(--gate) 8px 16px)}
+.pn.on{border-color:var(--dev);box-shadow:0 0 0 4px #C9D0F6;transform:translateY(-3px)}
+.pn.done{border-color:var(--good);background:#EAF5F0}
+.pn.fail{border-color:var(--bad);background:#FBEDEC;box-shadow:0 0 0 4px #F3C9C6}
+.pa{align-self:center;color:#9AA1B0;font-size:20px;flex:none}
+.plog{font-size:17px;line-height:1.6;background:#15181F;color:#E4E7EE;border-radius:12px;padding:12px 16px;height:200px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.plog .x{color:#FF8A80}.plog .o{color:#8BE0B4}
+.tog{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;cursor:pointer;user-select:none}
+.tog input{width:20px;height:20px;accent-color:var(--bad)}
+/* 배너 모형 */
+.browser{border:1.5px solid #C5CAD4;border-radius:12px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.bchrome{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#EDEFF3;border-bottom:1px solid #D9DCE2}
+.bchrome i{width:11px;height:11px;border-radius:50%;background:#C5CAD4;display:block}
+.burl{flex:1;font-family:var(--mono);font-size:14px;background:#fff;border-radius:6px;padding:4px 10px;color:var(--sub);overflow:hidden;white-space:nowrap}
+.banner{background:var(--gate);color:#15181F;font-weight:800;font-size:17px;padding:8px 14px;text-align:center}
+.appbody{display:flex;gap:14px;padding:16px;min-height:240px;background:#FAFAFB}
+.appmain{flex:1;display:flex;flex-direction:column;gap:10px}
+.appmain h3{font-size:21px;margin:0}
+.fake{height:16px;border-radius:6px;background:#E4E7EC}
+.avatar{display:flex;gap:10px}
+.avatar div{width:64px;height:64px;border-radius:14px;background:#E4E7EC}
+.turn{width:220px;flex:none;border:1.5px dashed #9AA1B0;border-radius:10px;padding:10px 12px;font-size:15px;color:var(--sub);background:#fff}
+.turn b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+/* 명령 주석 */
+.flag{font-family:var(--mono);font-size:inherit;line-height:1.4;color:#FFD86B;background:transparent;border:0;border-bottom:1.5px dashed #FFD86B;padding:0;cursor:pointer}
+.flag.on{background:#FFD86B;color:#15181F}
+.fexp{min-height:150px}
+/* 승인 모형 */
+.gh{border:1.5px solid #C5CAD4;border-radius:12px;background:#fff;overflow:hidden}
+.ghhead{padding:12px 16px;border-bottom:1px solid #E1E4E8;font-size:17px}
+.ghhead b{font-size:18px}
+.ghjobs{display:flex;gap:10px;padding:14px 16px;align-items:center}
+.job{border:1.5px solid #D0D7DE;border-radius:8px;padding:8px 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+.dot{width:14px;height:14px;border-radius:50%;background:#9AA1B0;display:inline-block}
+.dot.g{background:var(--good)}.dot.y{background:#D4A017}.dot.r{background:var(--bad)}
+.ghwait{margin:0 16px 14px;border:1.5px solid #D4A017;background:#FFF8E1;border-radius:8px;padding:12px;font-size:16px;display:flex;align-items:center;gap:12px}
+.ghrules{margin:0 16px 16px;border:1.5px solid #D0D7DE;border-radius:8px;padding:12px;font-size:16px;display:flex;align-items:center;gap:12px;color:var(--sub)}
+.ghbtn{font-size:15px;font-weight:700;padding:7px 12px;border-radius:7px;border:1.5px solid #1F883D;background:#1F883D;color:#fff;cursor:pointer}
+.ghbtn.gray{background:#F6F8FA;color:#24292F;border-color:#D0D7DE}
+.ghdlg{margin:0 16px 14px;border:1.5px solid #D0D7DE;border-radius:8px;padding:12px;font-size:16px;display:flex;flex-direction:column;gap:10px;background:#F6F8FA}
+/* 목록 링크 표 */
+table.road{width:100%;border-collapse:collapse;font-size:18px}
+table.road th{text-align:left;font-size:15px;color:var(--sub);padding:8px 12px;border-bottom:2px solid var(--ink)}
+table.road td{padding:11px 12px;border-bottom:1px solid var(--line);line-height:1.4;vertical-align:top}
+table.road tbody tr{cursor:pointer;transition:background .2s}
+table.road tbody tr:hover{background:#FFF8E1}
+table.road td:first-child{font-size:22px;font-weight:900;width:56px}
+table.road tr.sep td{border-bottom:2px solid var(--ink)}
+/* 체크리스트 */
+.chk{display:flex;gap:12px;align-items:flex-start;text-align:left;font-size:19px;line-height:1.45;padding:13px 16px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink)}
+.chk>b{flex:none;width:28px;height:28px;border-radius:7px;border:2px solid #9AA1B0;display:grid;place-items:center;font-size:17px;color:transparent}
+.chk.on{border-color:var(--good);background:#EAF5F0}
+.chk.on>b{background:var(--good);border-color:var(--good);color:#fff}
+.ver{font-family:var(--mono);font-size:16px;background:#15181F;color:#E4E7EE;border-radius:10px;padding:12px 14px}
+.ver .chg{color:#8BE0B4;font-weight:600}
+.ver .ko{font-family:var(--kr);font-size:15px;color:#FFD86B;margin-left:10px}
+.verlabel{font-size:15px;font-weight:700;margin-bottom:6px}
+/* OX */
+.oxrow{display:flex;gap:14px;align-items:center;padding:6px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+.oxrow p{flex:1;font-size:18px;line-height:1.4}
+.oxrow .why{display:block;font-size:15px;color:var(--sub);margin-top:1px}
+.oxb{width:46px;height:40px;font-size:22px;font-weight:900;border-radius:10px;border:2px solid var(--line);background:#fff;cursor:pointer;color:var(--ink);font-family:var(--kr)}
+.oxrow.right{border-color:var(--good);background:#EAF5F0}
+.oxrow.wrong{border-color:var(--bad);background:#FBEDEC}
+.oxrow.done .oxb.pick{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* 점수 막대 */
+.score-row{display:grid;grid-template-columns:90px minmax(0,1fr) 44px;gap:12px;align-items:center;font-size:19px;font-weight:700}
+.score-track{height:26px;background:#2C313C;border-radius:6px;overflow:hidden}
+.score-fill{height:100%;background:var(--gate);border-radius:6px;transition:width .4s}
+/* 캔버스 밖: 툴바, 노트, 발표자 보기, 오버레이 */
+#tools{grid-row:3;grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:#15181F;color:#E4E7EE}
+#tools button{font-size:14px;font-weight:700;padding:7px 12px;border-radius:8px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#tools button:hover{border-color:#8A90A0}
+#tools button.on{background:var(--gate);color:#15181F;border-color:var(--gate)}
+#count{font-size:15px;font-weight:700;min-width:70px;text-align:center;font-variant-numeric:tabular-nums}
+#tools .sp{flex:1}
+#tools .hint{font-size:13px;color:#8A90A0}
+#notes{grid-row:2;grid-column:1;display:none;max-height:30vh;overflow:auto;background:#1B1E25;color:#E4E7EE;padding:14px max(16px,5vw);font-size:18px;line-height:1.7;border-top:1px solid #3A3F4B;white-space:pre-line}
+body.shownotes #notes{display:block}
+#side{display:none}
+body.pres #app{grid-template-columns:minmax(0,1fr) 400px}
+body.pres #side{display:flex;flex-direction:column;gap:12px;grid-row:1/3;grid-column:2;background:#1B1E25;color:#E4E7EE;padding:16px 18px;overflow:auto;border-left:1px solid #3A3F4B}
+body.pres #notes{display:none}
+#side .clock{display:flex;align-items:center;gap:10px;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+#side .clock button{font-size:13px;padding:5px 10px;border-radius:7px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#side .lbl{font-size:13px;color:#8A90A0;font-weight:700}
+#side .now{font-size:17px;font-weight:700}
+#side .snotes{font-size:18px;line-height:1.7;white-space:pre-line;flex:1;overflow:auto;min-height:120px}
+#nextPrev{flex:none;width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;border-radius:8px;background:#2A2E37;border:1px solid #3A3F4B}
+#nextCanvas{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;pointer-events:none}
+#nextCanvas .slide{display:flex;animation:none}
+body.popup #bPres{display:none}
+#side .next{font-size:15px;color:#B9BFCC;border-top:1px solid #3A3F4B;padding-top:10px}
+@media(max-width:900px){body.pres #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}body.pres #side{grid-row:2;grid-column:1;max-height:34vh}#tools .hint{display:none}}
+.ov{position:fixed;inset:0;background:rgba(15,17,22,.82);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.ovbox{background:#FBFBF9;border-radius:16px;padding:22px 24px;width:min(760px,100%);max-height:88vh;overflow:auto;color:var(--ink)}
+.ovbox h2{font-size:26px}
+.ovlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.ovlist button{text-align:left;font-size:15px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:#fff;cursor:pointer;line-height:1.4;color:var(--ink)}
+.ovlist button.cur{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.ovlist button.q{background:#FFF8E1}
+.ovlist b{display:block;font-size:13px;color:var(--sub)}
+.sbrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.sbrow input{font-family:var(--kr);font-size:17px;padding:6px 10px;border:1.5px solid var(--line);border-radius:8px;width:100%}
+.sbrow .pts{font-size:22px;font-weight:900;min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.small{font-size:14px;color:var(--sub);line-height:1.5}
+html[data-mode=reader] #bPres,html[data-mode=reader] #bScore,html[data-mode=reader] #bAud,html[data-mode=reader] #bSync,html[data-mode=reader] #syncBadge,html[data-mode=reader] .tbtn,html[data-mode=reader] .tleft,html[data-mode=reader] .award,html[data-mode=reader] #openScore,html[data-mode=reader] #finalScore{display:none!important}
+html[data-mode=reader] #notes{max-height:34vh;background:var(--panel);color:var(--ink);border-top:1px solid var(--line)}
+html[data-mode=reader] body{background:var(--bg);transition:background-color .2s}
+html[data-mode=reader] #canvas{box-shadow:none}
+html[data-mode=reader] #tools{background:var(--bg);color:var(--ink);border-top:1px solid var(--line);padding:5px 10px}
+html[data-mode=reader] #tools button{background:#fff;color:var(--ink);border-color:var(--line);padding:5px 11px}
+html[data-mode=reader] #tools button:hover{border-color:var(--sub)}
+html[data-mode=reader] #tools .hint{color:var(--sub)}
+body.aud #tools,body.aud #notes,body.aud #side{display:none!important}
+body.aud #app{grid-template-columns:minmax(0,1fr)!important}
+#syncBadge{font-size:13px;font-weight:700;color:#8BE0B4}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#15181F;color:#E4E7EE;font-size:15px;padding:10px 16px;border-radius:10px;z-index:60;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.steps{margin:12px 0 0;padding-left:22px;font-size:16px;line-height:1.7}
+.steps li{margin-bottom:6px}
+.kbd{font-family:var(--mono);font-size:13px;background:#E9EBF0;border-radius:5px;padding:1px 7px}
+.syncstat{margin-top:14px;padding:10px 14px;border-radius:10px;font-size:15px;font-weight:700}
+/* ---- 이 덱에서 더한 부품 ---- */
+.ko{font-family:var(--kr)!important;letter-spacing:0}
+pre.cmd .y{color:#FFD86B}
+pre.cmd .add{color:#8BE0B4;font-weight:600}
+.seg.sm button{font-size:14px;padding:5px 11px}
+/* 두 번 거르는 그림 */
+.ign{display:flex;align-items:stretch;gap:10px}
+.ign .node{flex:1;border:2px solid var(--c,#C5CAD4);border-radius:12px;background:#fff;padding:14px;display:flex;flex-direction:column;gap:6px}
+.ign .node>b{font-size:19px}
+.ign .node>span{font-size:15px;color:var(--sub)}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.files i{font-style:normal;font-family:var(--mono);font-size:14px;padding:3px 8px;border-radius:6px;background:var(--panel)}
+.files i.envf{background:#FBEDEC;color:var(--bad);font-weight:600}
+.ign .filt{width:150px;flex:none;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center}
+.ign .fname{font-family:var(--mono);font-size:15px;font-weight:600;background:var(--gate);color:#15181F;padding:4px 10px;border-radius:999px}
+.ign .fres{font-size:15px;font-weight:700;color:var(--sub)}
+.ign .fres.cut{color:var(--good)}
+.ign .fres.pass{color:var(--bad)}
+/* 대화 화면과 로그 */
+.chat{display:flex;flex-direction:column;gap:8px;flex:1}
+.bub{max-width:82%;font-size:16px;line-height:1.45;padding:8px 12px;border-radius:12px;background:#E4E7EC;align-self:flex-start}
+.bub.me{align-self:flex-end;background:#DCE2FA}
+.bub.sys{align-self:center;background:transparent;color:var(--sub);font-size:14px}
+.bub .pic{display:block;width:120px;height:70px;border-radius:8px;margin-bottom:6px;background:repeating-linear-gradient(0deg,#fff 0 9px,#C5CAD4 9px 11px);border:1px solid #C5CAD4}
+.chatin{border:1.5px solid #C5CAD4;border-radius:10px;background:#fff;padding:10px 12px;font-size:16px;line-height:1.6;min-height:92px}
+.logp{border:1.5px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.logp .lh{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:16px;font-weight:700}
+.logp .lb{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:84px;font-size:17px}
+.lv{display:flex;gap:10px;align-items:center}
+.sev{font-size:13px;font-weight:800;padding:2px 8px;border-radius:6px;color:#fff;flex:none}
+.sev.e{background:var(--bad)}.sev.i{background:var(--dev)}
+/* 파이프라인 빌드 칸 */
+.pn.build{border-style:dashed}
+.pn.chg{border-color:var(--dev);border-style:solid;background:#F1F3FD;box-shadow:0 0 0 4px #C9D0F6}
+.pn .dg{display:block;font-family:var(--mono);font-size:13px;color:var(--dev);margin-top:3px}
+/* 단계 카드 */
+.tl{display:flex;flex-direction:column;gap:10px}
+.tl .card{padding:12px 16px;display:flex;gap:12px;align-items:flex-start}
+.tl .card>b{flex:none;width:30px;height:30px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-size:16px}
+.tl .card p{font-size:18px;color:var(--ink)}
+.tl .card.bad{border-color:var(--bad);background:#FBEDEC}
+.tl .card.good{border-color:var(--good);background:#EAF5F0}
+/* 비교 표, 예시 칸, 작은 체크 */
+table.cmp thead th{cursor:default}
+table.cmp td .small{display:block;margin-top:2px}
+.exgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.exgrid .card{padding:12px 14px}
+.exgrid .card h3{font-size:17px;margin:0 0 2px}
+.exgrid .card p{font-family:var(--mono);font-size:16px;color:var(--dev);font-weight:600}
+.chk.sm{font-size:17px;padding:10px 14px}
+/* 보기 안의 짧은 코드는 본문 줄 높이에 맞춘다 */
+.opt code{display:inline;font-size:.84em;background:#E9EBF0;color:var(--ink);padding:1px 6px;line-height:inherit}
+.qq code{font-size:.8em}
+/* 두 번 거르는 그림을 화면 크기에 맞게 키운다 */
+.ign{min-height:250px}
+.ign .node{padding:18px;gap:8px;justify-content:center}
+.ign .node>b{font-size:22px}
+.ign .node>span{font-size:16px}
+.ign .files i{font-size:16px;padding:4px 10px}
+.ign .fname{font-size:16px}
+.ign .fres{font-size:17px}
+</style>
+
+<div id="app">
+<div id="stage"><div id="canvas"><div id="bar"></div>
+
+<section class="slide dark" data-title="표지">
+  <div class="kick">6. Dockerfile로 실행 환경 정하기 · 섹션 6~7</div>
+  <h1>Dockerfile로 다시 배포하고<br>컨테이너 들여다보기</h1>
+  <p class="lead" style="margin-top:16px;font-size:24px">자동 배포는 그대로 두고 Dockerfile만 더해, 로컬 컨테이너와 staging, production에서 같은 결과를 냅니다.</p>
+  <div class="cover-flow" style="margin-top:36px">
+    <div class="cf-node dev" style="animation-delay:.1s"><b>로컬 컨테이너</b><span>friend-agent:local</span></div>
+    <div class="cf-gate" style="animation-delay:.25s"><i>PR → staging</i><s></s></div>
+    <div class="cf-node stg" style="animation-delay:.4s"><b>staging</b><span>friend-agent-staging</span></div>
+    <div class="cf-gate" style="animation-delay:.55s"><i>PR → main · 배포 승인</i><s></s></div>
+    <div class="cf-node prd" style="animation-delay:.7s"><b>production</b><span>friend-agent</span></div>
+  </div>
+  <p class="small" style="margin-top:14px;color:#8A90A0">세 곳 모두 같은 Dockerfile로 이미지를 만듭니다.</p>
+  <p class="byline" contenteditable="true" spellcheck="false">학습 정리 · 발표 hojitea-ui</p>
+  <aside class="notes">안녕하세요. 오늘 정리한 내용은 6장 'Dockerfile로 실행 환경 정하기'의 섹션 6과 7입니다.
+앞 섹션에서 만든 Dockerfile을 기존 자동 배포로 staging과 production에 올리고, 컨테이너가 어떻게 움직이는지 들여다봅니다.
+중간에 퀴즈가 다섯 번 나옵니다. 조별로 맞혀 보세요. 맞힌 조에는 점수를 드립니다.</aside>
+</section>
+
+<section class="slide" data-title="buildpacks 대신 Dockerfile">
+  <div class="kick">무엇이 바뀌나</div>
+  <h2>소스 배포는 Dockerfile이 있으면 그 파일로 이미지를 만듭니다</h2>
+  <div class="row grow" style="margin-top:14px">
+    <div class="col" style="flex:.8">
+      <div class="card"><h3>시작 상태의 deploy.yml</h3><p>저장소 코드를 그대로 올리는 소스 배포를 씁니다.</p></div>
+      <div class="card"><h3>Cloud Run 소스 배포의 규칙</h3><p>올라온 코드에 Dockerfile이 있으면 buildpacks 대신 그 Dockerfile로 이미지를 만듭니다.</p></div>
+      <div class="call">그래서 배포 방식은 그대로 둡니다. <b>Dockerfile과 .dockerignore를 커밋</b>해 CI를 거쳐 staging으로 PR을 보내면 됩니다.</div>
+    </div>
+    <div class="col" style="flex:1.2">
+      <div class="demo" id="d2">
+        <div style="display:flex;align-items:center;gap:12px"><span class="seg"><button data-v="bp" class="on">Dockerfile 없음</button><button data-v="df">Dockerfile 있음</button></span><span class="small">눌러서 바꿔 보기</span></div>
+        <div class="lane" data-v="bp">
+          <div class="box dev"><b>저장소 코드</b><span>app/, requirements.txt</span></div><div class="arrow">→</div>
+          <div class="box"><b>buildpacks</b><span>코드만 보고 알아서 이미지를 만듦</span></div><div class="arrow">→</div>
+          <div class="box prd"><b>이미지</b><span>Python과 라이브러리</span><br><span class="bug bad">tesseract가 빠져 사진 글자 읽기 실패</span></div>
+        </div>
+        <div class="lane" data-v="df" hidden>
+          <div class="box dev"><b>저장소 코드</b><span>+ Dockerfile, .dockerignore</span></div><div class="arrow">→</div>
+          <div class="box stg"><b>Dockerfile</b><span>FROM, apt-get install, pip install을 적힌 대로</span></div><div class="arrow">→</div>
+          <div class="box prd"><b>이미지</b><span>베이스 이미지, 시스템 패키지, 라이브러리</span><br><span class="bug ok">tesseract와 한국어 데이터 포함</span></div>
+        </div>
+      </div>
+      <p class="small">OCR은 Python 라이브러리만으로는 동작하지 않고, 운영체제에 tesseract 프로그램이 있어야 합니다.</p>
+    </div>
+  </div>
+  <aside class="notes">시작 상태의 deploy.yml은 저장소 코드를 그대로 올리는 소스 배포를 씁니다. Cloud Run의 소스 배포는 올라온 코드에 Dockerfile이 있으면 buildpacks 대신 그 Dockerfile로 이미지를 만듭니다. ('Dockerfile 있음' 클릭)
+그래서 배포 방식을 새로 짤 필요가 없습니다. Dockerfile과 .dockerignore를 커밋해서 CI를 거쳐 staging으로 PR을 보내면 됩니다.</aside>
+</section>
+
+<section class="slide" data-title="deploy.yml에 --clear-base-image">
+  <div class="kick">배포 워크플로에서 고칠 곳 하나</div>
+  <h2><code>flags:</code> 줄 끝에 <code>--clear-base-image</code> 하나만 붙입니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.1">
+      <div class="verlabel">.github/workflows/deploy.yml 의 flags: 줄 (실제로는 한 줄)</div>
+      <pre class="cmd" style="white-space:pre-wrap;font-size:15px;line-height:1.7">flags: --service-account=${{ vars.RUNTIME_SA }} --build-service-account=projects/${{ vars.GCP_PROJECT_ID }}/serviceAccounts/${{ vars.BUILD_SA }}<span class="add" id="cbiAdd"> --clear-base-image</span></pre>
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <label class="tog"><input type="checkbox" id="cbiOn" style="accent-color:var(--good)">끝에 <code>--clear-base-image</code> 붙이기</label>
+        <button class="btn" id="cbiRun">배포해 보기</button>
+      </div>
+      <div class="plog" id="cbiLog" style="height:150px"><div>체크 상자를 바꿔 가며 배포해 보세요.</div></div>
+    </div>
+    <div class="col" style="flex:.9">
+      <div class="card"><h3>왜 오류가 나나</h3><p>buildpacks로 배포한 서비스에는 빌드에 쓴 Google 베이스 이미지가 서비스 설정에 기록되어 있습니다. 자동 베이스 이미지 업데이트에 쓰는 기록인데, 이 기능은 Google Cloud buildpacks의 베이스 이미지에서만 동작합니다.</p></div>
+      <div class="card"><h3>이제 베이스 이미지는 FROM 줄이 정한다</h3><p>이 옵션은 그 기록을 지우고, 자동 베이스 이미지 업데이트에서 빠집니다.</p></div>
+      <div class="call">보안 패치는 <b>다시 빌드해 배포할 때</b> 들어오고, Python이나 Debian 버전을 올릴 때는 <code>FROM</code> 줄을 바꿉니다.</div>
+    </div>
+  </div>
+  <aside class="notes">배포 워크플로는 한 군데만 고칩니다. buildpacks로 배포한 서비스에는 Google 베이스 이미지가 기록되어 있는데, 자동 보안 패치용 기록이라 Dockerfile 배포와 맞지 않습니다.
+(체크 상자를 끈 채로 '배포해 보기' 클릭, 다음에 켜고 다시 클릭) 기록이 남아 있으면 오류로 멈추고, --clear-base-image가 이 기록을 지웁니다.
+이제 베이스 이미지는 FROM 줄이 정하고, 보안 패치는 다시 빌드할 때 들어옵니다.</aside>
+</section>
+
+<section class="slide" data-title="퀴즈 1 · --clear-base-image 오류" data-quiz="1">
+  <div class="quiz" data-q="q2"></div>
+  <aside class="notes">첫 퀴즈입니다. 조별로 상의해서 A부터 D 중에 고르게 해 주세요. (60초 타이머가 자동으로 돌아갑니다)
+정답은 C. 서비스 설정에 남은 buildpacks 베이스 이미지 기록을 flags: 줄 끝의 옵션 하나로 지웁니다. 나머지 보기는 이 오류와 상관이 없습니다.</aside>
+</section>
+
+<section class="slide" data-title=".gcloudignore와 .dockerignore">
+  <div class="kick">올라가는 파일은 두 번 걸러진다</div>
+  <h2>.gcloudignore가 한 번, .dockerignore가 한 번 더 뺍니다</h2>
+  <p class="lead" style="margin-bottom:14px">.env를 빼는 파일을 골라 보면, .env가 어디까지 가는지 보입니다.</p>
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:16px"><span class="small">.env를 빼는 파일</span><span class="seg" id="ignseg"><button data-k="both" class="on">둘 다</button><button data-k="g">.gcloudignore만</button><button data-k="d">.dockerignore만</button><button data-k="none">둘 다 안 뺌</button></span></div>
+  <div class="ign">
+    <div class="node dev"><b>저장소 폴더</b><span>올리기 전의 코드</span><div class="files"><i>app/</i><i>Dockerfile</i><i>requirements.txt</i><i class="envf" data-at="0">.env</i></div></div>
+    <div class="filt"><span class="small">소스 배포가 올릴 때</span><span class="fname">.gcloudignore</span><span class="fres" id="ign1"></span></div>
+    <div class="node stg"><b>Cloud Build에 올라간 소스</b><span>여기서 Dockerfile로 빌드</span><div class="files"><i>app/</i><i>Dockerfile</i><i>requirements.txt</i><i class="envf" data-at="1">.env</i></div></div>
+    <div class="filt"><span class="small"><code>COPY . .</code> 할 때</span><span class="fname">.dockerignore</span><span class="fres" id="ign2"></span></div>
+    <div class="node prd"><b>이미지 안 /app</b><span>컨테이너가 실행하는 파일</span><div class="files"><i>app/</i><i>requirements.txt</i><i class="envf" data-at="2">.env</i></div></div>
+  </div>
+  <div class="call" id="ignmsg" style="margin-top:16px"></div>
+  <aside class="notes">올라가는 파일은 두 번 걸러집니다. 소스 배포가 코드를 올릴 때 .gcloudignore에 적힌 파일을 빼고, 빌드할 때 Dockerfile의 COPY . . 이 .dockerignore에 적힌 파일을 다시 뺍니다.
+(위 버튼을 차례로 눌러 .env가 어디까지 가는지 보여 주기) 그래서 커밋 전에 두 파일 모두 .env를 빼는지 확인합니다.</aside>
+</section>
+
+<section class="slide" data-title="세 파일 커밋하고 staging에 PR">
+  <div class="kick">직접 실행할 명령 · add-dockerfile 브랜치</div>
+  <h2>세 파일만 커밋해서 staging으로 PR을 보냅니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.1">
+      <pre class="cmd" style="font-size:14px;line-height:1.75"><span class="c ko"># 1. deploy.yml에서 바뀐 줄이 하나뿐인지 보기</span>
+git --no-pager diff .github/workflows/deploy.yml
+
+<span class="c ko"># 2. 세 파일만 커밋하고 PR</span>
+git add Dockerfile .dockerignore .github/workflows/deploy.yml
+git commit -m "<span class="ko">Dockerfile로 실행 환경 정하기</span>"
+git push -u origin add-dockerfile
+gh pr create <span class="y">--base staging</span> --title "<span class="ko">Dockerfile 추가</span>" --body "…"
+
+<span class="c ko"># 3. 상태 체크가 모두 통과해야 머지</span>
+gh pr checks --watch &amp;&amp; gh pr merge --merge</pre>
+      <p class="small"><b>no checks reported</b>가 나오면 체크가 아직 만들어지기 전입니다. 몇 초 뒤 마지막 줄을 다시 실행합니다.</p>
+    </div>
+    <div class="col chkgrp" style="flex:.9;gap:10px">
+      <h3 style="font-size:20px;color:var(--sub);margin:0">실행 전에 확인 (눌러서 체크)</h3>
+      <button class="chk"><b>✓</b><span>커밋 대상이 <b>세 파일뿐</b>이다</span></button>
+      <button class="chk"><b>✓</b><span>deploy.yml에서 바뀐 것은 flags: 줄 끝의 <b>한 단어뿐</b>이다</span></button>
+      <button class="chk"><b>✓</b><span><b>강제 푸시</b> 같은 옵션이 없다</span></button>
+      <button class="chk"><b>✓</b><span>.gcloudignore와 .dockerignore가 모두 <b>.env</b>를 뺀다</span></button>
+      <button class="chk"><b>✓</b><span>PR 화면에서 <b>상태 체크</b>가 통과한 것을 보고 머지한다</span></button>
+      <div class="call green chkdone" hidden>확인 끝. 머지하면 staging 배포 워크플로가 실행됩니다.</div>
+    </div>
+  </div>
+  <aside class="notes">이제 커밋입니다. 먼저 git diff로 deploy.yml에서 바뀐 것이 flags: 줄 끝 한 단어뿐인지 봅니다.
+그다음 세 파일만 커밋해서 staging으로 PR을 만듭니다. (오른쪽 목록을 하나씩 눌러 확인)
+상태 체크가 통과한 것을 보고 머지하면 staging 배포가 돕니다. 에이전트에게 맡겨도 머지는 내가 확인한 뒤에 합니다.</aside>
+</section>
+
+<section class="slide" data-title="빌드 기록에서 Dockerfile 확인">
+  <div class="kick">직접 확인할 곳 · Cloud Build 기록</div>
+  <h2>빌드 로그에서 FROM 단계와 tesseract 설치 단계를 찾습니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col chkgrp" style="flex:1;gap:10px">
+      <button class="chk"><b>✓</b><span><b>GitHub Actions 탭</b>: 방금 실행된 배포가 성공했다</span></button>
+      <button class="chk"><b>✓</b><span><b>Cloud Build › 기록</b>: 가장 최근 빌드를 연다. 목록에 없으면 리전 필터에서 us-central1을 고른다</span></button>
+      <button class="chk"><b>✓</b><span><b>빌드 로그</b>: python:3.13-slim-bookworm을 받는 FROM 단계와 tesseract-ocr 설치 단계가 있다</span></button>
+      <button class="chk"><b>✓</b><span><b>Cloud Run › friend-agent-staging › 리비전</b>: 새 리비전이 트래픽 100%를 받는다</span></button>
+      <div class="call green chkdone" hidden>Dockerfile로 빌드한 이미지가 staging에 나갔습니다.</div>
+    </div>
+    <div class="col" style="flex:1">
+      <div style="display:flex;gap:10px;align-items:center"><span class="seg" id="logseg"><button data-f="a" class="on">Step 1/9 형식</button><button data-f="b">[1/7] 형식</button></span></div>
+      <div class="ver" id="buildlog" style="line-height:1.8;font-size:15px;white-space:pre-wrap"></div>
+      <p class="small">예시입니다. 빌드 방식에 따라 앞부분이 다르게 찍히고, 단계 번호는 Dockerfile의 줄 수에 따라 달라집니다.</p>
+      <div class="call">로그에 이 두 단계가 <b>없다면</b> Dockerfile로 빌드되지 않은 것입니다. 무엇부터 확인할까요? → 다음 퀴즈</div>
+    </div>
+  </div>
+  <aside class="notes">배포가 끝나면 Cloud Build 기록을 엽니다. Dockerfile로 빌드됐는지는 로그에 찍힌 단계로 알 수 있습니다.
+(왼쪽 네 단계를 차례로 눌러 확인) 목록에 없으면 리전 필터를 us-central1로 바꿉니다. 로그에서 FROM 단계와 tesseract-ocr 설치 단계를 찾고, 새 리비전이 트래픽 100%를 받는지 봅니다.
+(오른쪽 버튼으로 두 형식 보여 주기) 빌드 방식에 따라 앞부분이 Step 1/9나 [1/7]처럼 다르게 찍힙니다.</aside>
+</section>
+
+<section class="slide" data-title="퀴즈 2 · tesseract 단계가 보이지 않음" data-quiz="1">
+  <div class="quiz" data-q="q7"></div>
+  <aside class="notes">정답은 A. 로그에 tesseract 설치 단계가 없으면 Dockerfile로 빌드되지 않은 것이니, Dockerfile이 소스 배포에 실제로 올라갔는지부터 봅니다. .gcloudignore가 Dockerfile을 빼면 buildpacks로 빌드됩니다.</aside>
+</section>
+
+<section class="slide" data-title="staging에서 같은 사진 보내기">
+  <div class="kick">staging 주소에서 확인</div>
+  <h2>같은 사진을 보내면 이번에는 일정 세 줄이 입력창에 들어옵니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="browser" style="flex:1.15">
+      <div class="bchrome"><i></i><i></i><i></i><div class="burl">https://friend-agent-staging-….run.app</div></div>
+      <div class="banner">테스트 환경 (staging)</div>
+      <div class="appbody" style="flex-direction:column;gap:10px;flex:1">
+        <div class="chat" id="ocrChat"></div>
+        <div class="chatin" id="ocrIn"></div>
+        <div style="display:flex;gap:10px"><button class="btn" id="ocrSend">사진 보내기</button><button class="btn ghost" id="ocrReset">처음으로</button></div>
+      </div>
+    </div>
+    <div class="col" style="flex:.85">
+      <div style="display:flex;flex-direction:column;gap:6px"><span class="small">staging에 올라간 이미지</span><span class="seg" id="ocrImg"><button data-b="old">지난 배포 · buildpacks</button><button data-b="new" class="on">오늘 · Dockerfile</button></span></div>
+      <div class="logp"><div class="lh">로그 탭<span style="flex:1"></span><span class="seg sm" id="ocrSev"><button data-s="err">오류만</button><button data-s="all" class="on">전체</button></span></div><div class="lb" id="ocrLog"></div></div>
+      <div class="call" id="ocrMsg"></div>
+    </div>
+  </div>
+  <aside class="notes">staging 주소를 열고 같은 사진을 보냅니다. OCR_ENABLED=true는 섹션 2에서 staging 서비스에 넣어 두었고, 배포할 때 지워지지 않았습니다.
+('사진 보내기' 클릭) 이번에는 일정 세 줄이 입력창에 들어옵니다. 로그 탭에도 tesseract 오류 대신 '사진 글자 읽기'라는 정보 줄이 남습니다.
+(심각도를 '오류만'으로 바꿔 보여 주기) 섹션 2에서 심각도를 오류로 걸러 두었다면, 거르기를 풀어야 이 줄이 보입니다.</aside>
+</section>
+
+<section class="slide" data-title="production 배포와 기능 켜기">
+  <div class="kick">production 배포</div>
+  <h2>배포 승인이 끝난 뒤에 production의 기능을 켭니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.05">
+      <pre class="cmd" style="font-size:14px;line-height:1.75"><span class="c ko"># 1. staging → main PR, 상태 체크 통과 후 머지</span>
+gh pr create --base main --head staging \
+  --title "…" --body "…"
+gh pr checks <span class="y">staging</span> --watch &amp;&amp; \
+  gh pr merge <span class="y">staging</span> --merge
+
+<span class="c ko"># 2. GitHub Actions 탭에서 production 배포 승인</span>
+
+<span class="c ko"># 3. 배포가 끝난 뒤 기능 켜기</span>
+gcloud run services update friend-agent \
+  --region us-central1 \
+  --update-env-vars OCR_ENABLED=true</pre>
+      <p class="small">gh pr checks와 gh pr merge에 브랜치 이름 staging을 줘야, 지금 브랜치의 PR이 아니라 staging → main PR을 고릅니다.</p>
+    </div>
+    <div class="col" style="flex:.95">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="small">기능을 켜는 때</span><span class="seg" id="prodseg"><button data-o="after" class="on">배포가 끝난 뒤</button><button data-o="before">배포 전에 먼저</button></span></div>
+      <div class="tl" id="prodtl"></div>
+      <div class="call green">production 주소에서도 같은 사진을 보냅니다. 세 곳에서 같은 결과면, 세 곳의 실행 환경을 Dockerfile 한 파일이 정하고 있다는 뜻입니다.</div>
+    </div>
+  </div>
+  <aside class="notes">이제 production입니다. staging에서 main으로 PR을 보내 CI를 통과시키고 머지한 뒤 배포를 승인합니다. 이때 gh pr checks에 브랜치 이름 staging을 줍니다.
+production에는 아직 OCR_ENABLED가 없어서 배포가 끝난 뒤 추가합니다. ('배포 전에 먼저' 클릭) 먼저 켜면 tesseract가 없는 예전 이미지에서 사진 버튼이 보입니다.
+로컬 컨테이너, staging, production에서 같은 사진이 같은 결과를 내면, 세 곳의 실행 환경을 Dockerfile 한 파일이 정한다는 뜻입니다.</aside>
+</section>
+
+<section class="slide" data-title="퀴즈 3 · production 배포 순서" data-quiz="1">
+  <div class="quiz" data-q="q4"></div>
+  <aside class="notes">정답은 B. staging에서 main으로 PR, 체크 통과, 머지, 배포 승인을 거치고 마지막에 기능을 켭니다. A처럼 기능을 먼저 켜면 예전 이미지에서 사진 버튼이 먼저 보입니다.</aside>
+</section>
+
+<section class="slide" data-title="오늘 바뀐 파이프라인">
+  <div class="kick">오늘 바뀐 파이프라인</div>
+  <h2>바뀐 칸은 빌드 두 개, 이미지는 여전히 두 번 만듭니다</h2>
+  <div style="display:flex;gap:12px;align-items:center;margin:4px 0 12px"><span class="seg" id="pipeseg"><button data-p="old">어제까지</button><button data-p="new" class="on">오늘</button></span><span class="small">파란 칸이 오늘 바뀐 빌드 칸입니다.</span></div>
+  <div class="pipe" id="pipe"></div>
+  <div class="row" style="margin-top:14px">
+    <div class="card grow"><h3>어느 빌드에서든 같은 방법</h3><p>buildpacks가 알아서 정하던 베이스 이미지, 시스템 패키지, 라이브러리를 Dockerfile에 적어 두었습니다.</p></div>
+    <div class="card grow"><h3>그래도 이미지는 따로 두 번</h3><p>머지할 때마다 Cloud Build가 새로 만듭니다. 그사이 apt-get이나 pip이 새 버전을 받으면 두 이미지가 달라질 수 있습니다.</p></div>
+  </div>
+  <p class="small" style="margin-top:10px">sha256:으로 시작하는 값은 이미지 다이제스트(이미지 내용으로 계산한 고유한 값)입니다. 두 값을 다르게 그린 것은 따로 만든 두 이미지가 다를 수 있다는 뜻입니다.</p>
+  <aside class="notes">오늘 바뀐 칸은 빌드 칸 두 개뿐입니다. ('어제까지'와 '오늘'을 번갈아 눌러 보여 주기) buildpacks가 정하던 베이스 이미지, 시스템 패키지, 라이브러리를 Dockerfile에 적어 두어, 어느 빌드든 같은 방법으로 만들어집니다.
+그래도 빌드는 staging 머지 때 한 번, main 머지 때 한 번, 두 번입니다. 그사이 새 패키지 버전이 나오면 두 이미지는 달라질 수 있어서 다이제스트를 다르게 그렸습니다.</aside>
+</section>
+
+<section class="slide" id="task1" data-title="과제 1 · 실행 중인 컨테이너 들여다보기">
+  <div class="kick">섹션 7 · 과제 1 (기본) · 과제 2와 3은 골라서</div>
+  <h2>컨테이너는 실행할 때마다 이미지에서 새로 시작합니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.05">
+      <pre class="cmd" style="font-size:14px;line-height:1.8"><span class="c ko"># 이름을 붙여 뒤에서 실행</span>
+docker run -d --name friend-agent-test -p 8080:8080 \
+  --env-file .env friend-agent:local
+
+<span class="c ko"># 실행 중인 컨테이너 안에서 명령 실행 (노란 밑줄을 눌러 보기)</span>
+docker exec friend-agent-test <button class="flag" data-x="whoami">whoami</button>
+docker exec friend-agent-test <button class="flag" data-x="pwd">pwd</button>
+docker exec friend-agent-test <button class="flag" data-x="ls">ls</button>
+
+<span class="c ko"># 지우고 같은 이미지로 다시 띄운다</span>
+docker rm -f friend-agent-test</pre>
+      <div class="ver" id="t1out"></div>
+    </div>
+    <div class="col" style="flex:.95">
+      <div class="browser" style="flex:1">
+        <div class="bchrome"><i></i><i></i><i></i><div class="burl">http://localhost:8080</div></div>
+        <div class="appbody" style="flex-direction:column;min-height:0;flex:1"><div class="chat" id="t1chat"></div></div>
+      </div>
+      <div style="display:flex;gap:10px"><button class="btn ghost" id="t1say">말 걸기</button><button class="btn" id="t1re">지우고 다시 띄우기</button></div>
+      <div class="call" id="t1msg"></div>
+    </div>
+  </div>
+  <aside class="notes">섹션 7은 과제 세 개입니다. 수업 시간에는 기본인 과제 1을 하고, 2와 3은 골라서 합니다.
+과제 1은 컨테이너를 뒤에서 실행하고 docker exec로 안에서 명령을 실행합니다. (whoami, pwd, ls를 차례로 눌러 보여 주기) 실행 사용자는 appuser, 현재 폴더는 /app입니다.
+대화를 나눈 뒤 컨테이너를 지우고 다시 띄우면 ('지우고 다시 띄우기' 클릭) 대화가 없습니다. 대화는 컨테이너 메모리에 있고, 컨테이너는 늘 이미지에서 새로 시작하기 때문입니다. Cloud Run에서 배포할 때마다 대화가 사라지는 것도 같은 이유입니다.</aside>
+</section>
+
+<section class="slide" data-title="퀴즈 4 · 새 컨테이너와 대화 기록" data-quiz="1">
+  <div class="quiz" data-q="q5"></div>
+  <aside class="notes">정답은 B. 대화가 컨테이너 메모리에 있었기 때문입니다. A가 함정입니다. docker exec는 실행 중인 컨테이너 안에서 명령을 실행할 뿐, 이미지를 바꾸지 않습니다.</aside>
+</section>
+
+<section class="slide" id="task2" data-title="과제 2 · 같은 Dockerfile로 두 번 빌드하기">
+  <div class="kick">섹션 7 · 과제 2 (중간)</div>
+  <h2>같은 Dockerfile로 따로 만든 이미지는 서로 다른 이미지입니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:1.05">
+      <pre class="cmd" style="font-size:14px;line-height:1.8"><span class="c ko"># 캐시 없이 두 번 빌드 (몇 분씩 걸림)</span>
+docker build --no-cache -t friend-agent:try-a .
+docker build --no-cache -t friend-agent:try-b .
+
+<span class="c ko"># 두 이미지의 ID 비교</span>
+docker image inspect --format "{{.Id}}" \
+  friend-agent:try-a friend-agent:try-b
+
+<span class="c ko"># 확인이 끝나면 정리</span>
+docker rmi friend-agent:try-a friend-agent:try-b</pre>
+      <p class="small">두 이미지의 pip freeze 목록을 비교하는 diff 줄은 macOS와 Linux 터미널용입니다. Windows PowerShell에서는 코딩 에이전트에게 비교를 맡깁니다.</p>
+    </div>
+    <div class="col" style="flex:.95">
+      <div style="display:flex;gap:10px;align-items:center"><span class="small">두 빌드 사이 간격</span><span class="seg" id="t2seg"><button data-g="min" class="on">몇 분</button><button data-g="day">며칠</button></span></div>
+      <table class="env cmp" id="t2tab"><thead><tr><th>비교</th><th>try-a와 try-b</th></tr></thead><tbody></tbody></table>
+      <div class="call">그래서 staging과 production은 <b>같은 Dockerfile로 만든 서로 다른 이미지</b>를 실행합니다. 확인한 이미지를 그대로 내보내는 방법은 다음 실습에서 다룹니다.</div>
+    </div>
+  </div>
+  <aside class="notes">과제 2는 캐시 없이 두 번 빌드해서 이미지 ID와 pip freeze 결과를 비교합니다.
+(오른쪽 '며칠'을 눌러 비교) 이미지 ID는 다르게 나옵니다. 몇 분 사이라면 패키지 목록은 같을 가능성이 높지만, 빌드 중에 생기는 파일과 시각이 달라 이미지 전체는 같지 않습니다. 며칠 간격이면 목록까지 달라질 수 있습니다.
+그래서 staging과 production은 같은 Dockerfile로 만든 서로 다른 이미지를 실행합니다.</aside>
+</section>
+
+<section class="slide" data-title="퀴즈 5 · 이미지 ID 비교" data-quiz="1">
+  <div class="quiz" data-q="q6"></div>
+  <aside class="notes">마지막 퀴즈입니다. 정답은 A. 이미지 ID가 다르면 내용이 다릅니다. D가 함정입니다. 몇 분 사이에 만들었다면 pip freeze 목록은 같을 가능성이 높습니다.</aside>
+</section>
+
+<section class="slide" id="task3" data-title="과제 3 · 시스템 패키지가 필요한 기능 붙이기">
+  <div class="kick">섹션 7 · 과제 3 (도전)</div>
+  <h2>시스템 패키지가 필요한 기능을 하나 골라 직접 붙입니다</h2>
+  <div class="row grow" style="margin-top:12px">
+    <div class="col" style="flex:.9">
+      <p style="font-size:19px;line-height:1.55;color:var(--sub)">오늘 OCR은 Python 라이브러리만으로는 안 되고 운영체제에 tesseract가 있어야 했습니다. 이런 기능의 예:</p>
+      <div class="exgrid">
+        <div class="card"><h3>PDF 공지문 글자 읽기</h3><p>poppler</p></div>
+        <div class="card"><h3>아이폰 사진(HEIC) 받기</h3><p>libheif</p></div>
+        <div class="card"><h3>음성 메모 소리 파일 변환</h3><p>ffmpeg</p></div>
+        <div class="card"><h3>사진 속 QR 코드 읽기</h3><p>zbar</p></div>
+      </div>
+      <div class="call">기록: 고른 기능과 Dockerfile에 더한 줄, 그 줄이 없었다면 로컬 환경, 로컬 컨테이너, staging 가운데 <b>어디에서 처음 문제가 드러났을지</b> 적어 봅니다.</div>
+    </div>
+    <div class="col chkgrp" style="flex:1;gap:8px">
+      <button class="chk sm"><b>✓</b><span>기능과 화면, 필요한 시스템 패키지를 정한다. 모르면 에이전트에게 묻는다</span></button>
+      <button class="chk sm"><b>✓</b><span>로컬 환경에 프로그램을 설치하고, 에이전트에게 기능을 만들게 해 확인한다</span></button>
+      <button class="chk sm"><b>✓</b><span>Dockerfile에 더할 것을 스스로 정하고, 섹션 4 체크리스트로 검토한다</span></button>
+      <button class="chk sm"><b>✓</b><span>로컬 컨테이너에서 같은 입력으로 같은 결과가 나온다</span></button>
+      <button class="chk sm"><b>✓</b><span>staging으로 PR을 올려 머지하고, staging 주소에서도 같은 결과가 나온다</span></button>
+      <div class="call green chkdone" hidden>다 했습니다. 같은 입력이 세 곳에서 같은 결과를 내고, Dockerfile에서 바뀐 줄이 왜 필요한지 한 문장으로 설명할 수 있으면 끝입니다.</div>
+    </div>
+  </div>
+  <aside class="notes">과제 3은 도전 과제입니다. tesseract처럼 시스템 패키지가 필요한 기능을 하나 골라 직접 붙입니다. PDF, 아이폰 사진, 소리 파일, QR 코드 같은 것들입니다.
+순서는 오늘 OCR과 같습니다. (오른쪽 다섯 단계를 차례로 눌러 보여 주기) 로컬에서 먼저 만들고, Dockerfile에 더할 것을 스스로 정하고, 로컬 컨테이너와 staging에서 같은 결과가 나오는지 봅니다.
+끝나면 더한 줄이 없었다면 어디서 처음 문제가 드러났을지 적어 봅니다.</aside>
+</section>
+
+<section class="slide dark" data-title="정리와 조별 점수">
+  <div class="kick">정리</div>
+  <h2 style="color:#fff">Dockerfile 한 파일이 세 곳의 실행 환경을 정합니다</h2>
+  <div class="row grow" style="margin-top:18px;gap:40px">
+    <div class="col" style="flex:1.1;gap:16px">
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">배포</b><br>소스 배포는 Dockerfile이 있으면 그 파일로 빌드. deploy.yml은 flags: 끝에 --clear-base-image 하나만.</div>
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">실행 전에 볼 것</b><br>두 ignore 파일 모두 .env 제외, 커밋은 세 파일, 빌드 로그의 FROM과 tesseract, 기능은 배포가 끝난 뒤 켜기.</div>
+      <div style="font-size:20px;line-height:1.55"><b style="color:var(--gate)">컨테이너와 이미지</b><br>컨테이너는 늘 이미지에서 새로 시작. 같은 Dockerfile도 따로 빌드하면 다른 이미지.</div>
+      <p class="small" style="color:#8A90A0">참고 자료: Docker Docs의 Dockerfile reference, Build context, Build cache · Cloud Run 문서의 Deploy services from source code, Container runtime contract</p>
+    </div>
+    <div class="col" style="flex:.9;gap:12px">
+      <div style="font-size:17px;font-weight:700;color:#B9BFCC">조별 점수</div>
+      <div id="finalScore" class="col" style="gap:12px;flex:none"></div>
+      <button class="btn ghost" id="openScore" style="align-self:flex-start">점수판 열기</button>
+    </div>
+  </div>
+  <aside class="notes">정리하겠습니다. 첫째, 자동 배포는 그대로 두고 flags: 줄에 --clear-base-image 하나만 붙였습니다. 둘째, 두 ignore 파일이 .env를 빼는지 보고, 기능은 배포가 끝난 뒤에 켭니다. 셋째, 컨테이너는 늘 이미지에서 새로 시작하고, 같은 Dockerfile도 따로 빌드하면 다른 이미지가 됩니다.
+확인한 이미지를 그대로 내보내는 방법은 다음 실습에서 다룹니다. 오른쪽은 오늘 퀴즈 점수입니다. 수고하셨습니다.</aside>
+</section>
+
+</div></div>
+<div id="notes"></div>
+<div id="side">
+  <div class="clock"><span id="clk">00:00</span><button id="clkgo">시작</button><button id="clkre">초기화</button></div>
+  <div><div class="lbl">지금</div><div class="now" id="snow"></div></div>
+  <div class="lbl">발표자 노트</div>
+  <div class="snotes" id="snotes"></div>
+  <div class="next" id="snext"></div>
+  <div id="nextPrev"><div id="nextCanvas"></div></div>
+</div>
+<div id="tools">
+  <button id="prev" aria-label="이전 슬라이드">←</button><span id="count"></span><button id="next" aria-label="다음 슬라이드">→</button>
+  <span class="sp"></span>
+  <button id="bNotes">노트 N</button><button id="bPres">발표자 보기 P</button><button id="bScore">점수판 S</button><button id="bList">목록 O</button><button id="bAud">청중 화면 H</button><button id="bFull">전체 화면 F</button><button id="bSync">두 창 연결</button>
+  <span id="syncBadge" hidden>● 다른 창과 연결됨</span>
+  <span class="hint">퀴즈 화면에서 A~D 키로 답 고르기</span>
+</div>
+</div>
+
+<div class="ov" id="ovList" hidden><div class="ovbox"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0">슬라이드 목록</h2><button class="btn ghost" data-close>닫기</button></div><div class="ovlist" id="ovItems"></div><p class="small" style="margin-top:10px">노란 칸은 퀴즈 슬라이드입니다.</p></div></div>
+<div class="ov" id="ovSync" hidden><div class="ovbox" style="width:min(600px,100%)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><h2 style="margin:0">두 창으로 발표하기</h2><button class="btn ghost" data-close>닫기</button></div>
+<p class="small">같은 브라우저에서 이 덱을 두 번 열면 두 창이 함께 움직입니다. 슬라이드 넘기기, 퀴즈 답, 시뮬레이터 조작, 점수가 서로 따라갑니다. 노트와 발표자 보기는 창마다 따로입니다.</p>
+<ol class="steps">
+<li>이 창을 프로젝터 쪽 모니터에 둡니다.</li>
+<li><span class="kbd">P</span>를 누르면 발표자 노트 창(시계, 지금 슬라이드, 다음 슬라이드, 노트)이 새로 열리고, 이 창은 전체 화면 청중 화면이 됩니다.</li>
+<li>노트 창을 노트북 화면으로 옮겨 진행합니다. 노트 창에서 넘기거나 누르면 청중 화면도 똑같이 바뀝니다.</li>
+</ol>
+<p class="small">새 창이 막혀 있으면 이 창 오른쪽에 노트가 나옵니다. 그럴 때는 같은 링크를 같은 브라우저의 새 창에서 직접 한 번 더 열어도 됩니다(프로젝터 쪽 창에서 <span class="kbd">H</span>, <span class="kbd">F</span>). 다른 브라우저나 다른 컴퓨터끼리는 연결되지 않습니다.</p>
+<div class="syncstat" id="syncStat"></div></div></div>
+<div id="toast" hidden></div>
+<div class="ov" id="ovScore" hidden><div class="ovbox" style="width:min(520px,100%)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">조별 점수판</h2><button class="btn ghost" data-close>닫기</button></div><p class="small">퀴즈 화면에서 맞힌 조 버튼을 누르면 1점씩 올라갑니다. 여기서 이름을 고치고 점수를 직접 조정할 수 있습니다.</p><div id="sbRows"></div><div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn ghost" id="sbAdd">조 추가</button><button class="btn ghost" id="sbDel">마지막 조 빼기</button><span style="flex:1"></span><button class="btn ghost" id="sbReset">점수 모두 지우기</button></div><p class="small" id="sbConfirm" hidden style="margin-top:8px;color:var(--bad)">한 번 더 누르면 모든 점수가 지워집니다.</p></div></div>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const L='ABCD';
+/* 읽기 모드: <html data-mode="reader"> 로 열면 혼자 넘겨 보는 덱(발표자 기능 숨김, 해설 표시) */
+const READER=document.documentElement.dataset.mode==='reader';
+/* 두 창 동기화: 같은 브라우저의 같은 덱끼리 BroadcastChannel로 주고받는다 */
+const sync={ch:null,remote:false,ready:false,log:[],got:false,last:0,id:Math.random().toString(36).slice(2)};
+if(!READER){try{sync.ch=new BroadcastChannel('df-deck-sync')}catch(e){}}
+const post=m=>{if(!sync.ch||sync.remote||!sync.ready)return;m.from=sync.id;try{sync.ch.postMessage(m)}catch(e){}};
+
+/* ---------- 퀴즈 데이터 ---------- */
+/* 교안 퀴즈 파일(Dockerfile로_실행환경_정하기_퀴즈.md) 8문항. 덱에는 2, 7, 4, 5, 6번을 넣었다. 나머지는 바꿔 넣을 때 쓴다. */
+const QZ={
+ q1:{tag:'교안 퀴즈 1',q:'staging 배포 후 빌드 로그에서 Dockerfile로 이미지가 만들어졌는지 확인한다. 무엇을 찾아야 하는가?',o:['<code>python:3.13-slim-bookworm</code>을 가져오는 <code>FROM</code> 단계와 tesseract 설치 단계','Cloud Run 서비스의 환경변수 전체 목록','컨테이너 실행 사용자의 이름과 현재 폴더','PR 설명에 적힌 커밋 제목'],a:0,ex:'<code>FROM</code> 단계와 <code>tesseract-ocr</code>, <code>tesseract-ocr-kor</code> 설치 단계가 로그에 있는지 확인한다.'},
+ q2:{tag:'교안 퀴즈 2',q:'기존 buildpacks 배포 서비스가 Dockerfile 배포 중 <code>Missing required argument [--clear-base-image]</code> 오류를 낸다. 가장 적절한 조치는?',o:['Dockerfile의 <code>CMD</code> 줄을 지운다.','<code>.dockerignore</code>에서 <code>.env</code>를 허용한다.','<code>deploy.yml</code>의 <code>flags:</code> 줄 끝에 <code>--clear-base-image</code>를 추가한다.','production에서 <code>OCR_ENABLED</code>를 먼저 켠다.'],a:2,ex:'기존 buildpacks 베이스 이미지 기록을 지우도록 <code>flags:</code> 줄 끝에 옵션을 추가한다. 이제 베이스 이미지는 Dockerfile의 <code>FROM</code> 줄이 정한다.'},
+ q3:{tag:'교안 퀴즈 3',q:'<code>.gcloudignore</code>와 <code>.dockerignore</code>의 역할을 올바르게 연결한 것은?',o:['둘 다 Cloud Run 환경변수만 설정한다.','<code>.gcloudignore</code>는 소스 배포 파일을, <code>.dockerignore</code>는 이미지에 복사할 파일을 거른다.','<code>.gcloudignore</code>는 컨테이너 포트를, <code>.dockerignore</code>는 서비스 계정을 정한다.','<code>.gcloudignore</code>는 Python 패키지를, <code>.dockerignore</code>는 Git 브랜치를 선택한다.'],a:1,ex:'소스 배포와 이미지 빌드가 서로 다른 제외 파일 설정을 사용한다.'},
+ q4:{tag:'교안 퀴즈 4',q:'staging 확인 뒤 production에 배포하는 올바른 순서는?',o:['production에서 기능을 먼저 켜고, 이후 staging PR을 만든다.','<code>staging</code>에서 <code>main</code>으로 PR을 보내 체크를 통과시키고 머지한 뒤, 배포를 승인하고 기능을 켠다.','staging의 OCR 확인을 생략하고 <code>main</code>에 직접 푸시한다.','<code>.env</code>를 커밋하고 production 배포 후 상태 체크를 실행한다.'],a:1,ex:'staging 검증 뒤 PR과 체크, 머지, 배포 승인을 거친 다음 production 기능을 켠다. 배포가 끝나기 전에 켜면 tesseract가 없는 예전 이미지에서 사진 버튼이 먼저 보인다.'},
+ q5:{tag:'교안 퀴즈 5',q:'컨테이너를 지우고 같은 이미지로 다시 실행했더니 직전 대화가 보이지 않는다. 가장 알맞은 설명은?',o:['<code>docker exec</code>가 이미지에서 대화를 삭제했기 때문이다.','대화가 컨테이너 메모리에 있었고 새 컨테이너는 이미지에서 시작하기 때문이다.','같은 이미지는 실행할 때마다 포트를 무작위로 바꾸기 때문이다.','Dockerfile이 컨테이너 이름을 기록하지 않기 때문이다.'],a:1,ex:'현재 대화는 컨테이너 메모리에 있으므로 컨테이너를 새로 만들면 유지되지 않는다. Cloud Run에서 새 리비전을 배포할 때 대화가 사라지는 것도 같은 이유다.'},
+ q6:{tag:'교안 퀴즈 6',q:'같은 Dockerfile을 캐시 없이 두 번 빌드했는데 이미지 ID가 다르다. 무엇을 의미하는가?',o:['두 이미지의 전체 내용이 서로 다르다.','두 이미지가 동일하다는 뜻이다.','한 이미지에는 Dockerfile이 없다는 뜻이다.','<code>pip freeze</code>가 반드시 달라졌다는 뜻이다.'],a:0,ex:'이미지 ID가 다르면 이미지 내용이 서로 다르다. 다만 패키지 목록이 반드시 달라졌다는 뜻은 아니다.'},
+ q7:{tag:'교안 퀴즈 7',q:'Dockerfile을 커밋했는데 staging 빌드 로그에 tesseract 설치 단계가 없고 OCR도 실패한다. 가장 먼저 확인할 항목은?',o:['Dockerfile의 이름과 위치, 그리고 <code>.gcloudignore</code>가 Dockerfile을 제외하는지','<code>docker exec</code> 명령의 출력 정렬 방식','로컬 컨테이너의 이름이 <code>friend-agent-test</code>인지','production의 새 리비전이 트래픽 100%를 받는지'],a:0,ex:'Dockerfile이 소스 배포에 포함되어 실제 빌드에 사용되었는지 확인한다. Dockerfile이 올라가지 않으면 소스 배포는 buildpacks로 빌드한다.'},
+ q8:{tag:'교안 퀴즈 8',q:'새 기능이 운영체제 프로그램을 필요로 할 수 있다. 기능을 검증하는 절차로 가장 알맞은 것은?',o:['시스템 패키지 확인을 생략하고 staging에 바로 배포한다.','기능과 필요한 프로그램을 확인하고, 로컬·로컬 컨테이너·staging에서 같은 입력으로 검증한다.','Dockerfile은 수정하지 않고 production 환경변수만 바꾼다.','로컬에서만 확인한 뒤 기존 기능과 워크플로를 모두 바꾼다.'],a:1,ex:'시스템 프로그램 필요 여부를 확인하고, 로컬에서 컨테이너와 staging까지 같은 입력으로 검증한다.'}
+};
+/* 커스텀 퀴즈: 지금 덱에는 넣지 않았다. 퀴즈 슬라이드의 data-o="o1", data-x="x1"로 바꿔 넣을 수 있다. */
+const ORD={o1:{tag:'커스텀 퀴즈 · 순서 맞추기',q:'Dockerfile을 production까지 올리는 순서대로 눌러 보세요.',items:['세 파일을 커밋해 staging으로 PR','CI 통과 후 staging에 머지','Cloud Build 기록에서 FROM과 tesseract 단계 확인','staging 주소에서 같은 사진 보내 보기','staging → main 머지, 배포 승인','production에 OCR_ENABLED=true 추가'],show:[3,0,5,2,4,1],ex:'staging에서 빌드 로그와 사진으로 확인한 뒤에 main으로 보내고, production의 기능은 배포 승인이 끝난 뒤 켠다.'}};
+const SRT={};
+const OX={x1:{tag:'커스텀 퀴즈 · OX',q:'컨테이너와 이미지, 맞으면 O 틀리면 X',rows:[
+ ['<code>docker exec</code>는 실행 중인 컨테이너 안에서 명령을 실행한다.',1,'whoami로 appuser, pwd로 /app을 확인했다.'],
+ ['컨테이너를 지우고 같은 이미지로 다시 띄우면 방금 나눈 대화가 남아 있다.',0,'대화는 컨테이너 메모리에 있고, 컨테이너는 이미지에서 새로 시작한다.'],
+ ['Cloud Run에 새 리비전을 배포하면 대화가 사라지는 것도 같은 이유다.',1,'새 리비전은 새 컨테이너로 시작한다.'],
+ ['같은 Dockerfile로 캐시 없이 두 번 빌드하면 이미지 ID가 같다.',0,'빌드 중 만들어지는 파일과 시각이 달라 ID가 다르다.'],
+ ['production은 staging에서 확인한 바로 그 이미지를 실행한다.',0,'main 머지 때 Dockerfile로 다시 빌드한 다른 이미지다.'],
+ ['<code>--clear-base-image</code>를 붙인 뒤 베이스 이미지의 보안 패치는 다시 빌드해 배포할 때 들어온다.',1,'자동 베이스 이미지 업데이트에서 빠지기 때문이다.']]}};
+
+/* ---------- 점수 상태 ---------- */
+let S=store.get('df-deck-score',null);
+if(!S||!Array.isArray(S.teams))S={teams:['1조','2조','3조','4조'],aw:{},adj:[0,0,0,0]};
+if(!S.adj)S.adj=S.teams.map(()=>0);
+const save=()=>{store.set('df-deck-score',S);post({t:'score',S})};
+const LIVEQ=new Set([...document.querySelectorAll('.quiz')].map(q=>q.dataset.q||q.dataset.o||q.dataset.s||q.dataset.x));
+const score=i=>Object.entries(S.aw).reduce((n,[id,arr])=>n+(LIVEQ.has(id)&&arr.includes(i)?1:0),0)+(S.adj[i]||0);
+function awardHTML(id){return `<div class="award" data-aw="${id}" hidden><span>맞힌 조 점수 주기</span>${S.teams.map((t,i)=>`<button class="chip${(S.aw[id]||[]).includes(i)?' on':''}" data-t="${i}"></button>`).join('')}</div>`}
+function fillAward(el){const id=el.dataset.aw;el.querySelectorAll('.chip').forEach(c=>{c.textContent=S.teams[+c.dataset.t]})}
+function refreshAwards(){$$('.award').forEach(a=>{const id=a.dataset.aw,wasHidden=a.hidden;a.outerHTML=awardHTML(id)});$$('.award').forEach(a=>{fillAward(a);const q=a.closest('.quiz');if(q&&q.dataset.revealed)a.hidden=false});renderFinal()}
+document.addEventListener('click',e=>{const c=e.target.closest('.award .chip');if(!c)return;const id=c.closest('.award').dataset.aw,t=+c.dataset.t;const arr=S.aw[id]||(S.aw[id]=[]);const k=arr.indexOf(t);if(k<0)arr.push(t);else arr.splice(k,1);c.classList.toggle('on',k<0);save();renderFinal();renderSB()});
+
+/* ---------- 타이머 ---------- */
+let tInt=null,tEl=null;
+function stopTimer(){if(tInt){clearInterval(tInt);tInt=null}if(tEl){tEl.textContent='';tEl.classList.remove('timeup');tEl=null}}
+const QSEC=60;
+function startTimer(span){stopTimer();let left=QSEC;tEl=span;span.textContent=left+'초';tInt=setInterval(()=>{left--;span.textContent=left>0?left+'초':'시간 끝';if(left<=0){clearInterval(tInt);tInt=null;span.classList.remove('timeup');void span.offsetWidth;span.classList.add('timeup')}},1000)}
+function head(tag,custom){return `<div class="qhead"><span class="qtag${custom?' custom':''}">${tag}</span><button class="btn ghost tbtn">타이머 멈춤·다시</button><span class="tleft"></span><span style="flex:1"></span><button class="btn ghost act">정답 보기</button><button class="btn ghost rst">다시</button></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('.tbtn');if(!b)return;const sp=b.parentNode.querySelector('.tleft');if(tEl===sp&&tInt){clearInterval(tInt);tInt=null;sp.textContent='멈춤';return}startTimer(sp)});
+
+/* ---------- 객관식 ---------- */
+function mc(el){const id=el.dataset.q,q=QZ[id];
+ el.innerHTML=head(q.tag,q.custom)+`<h3 class="qq">${q.q}</h3><div class="opts${q.one?' one':''}">${q.o.map((t,i)=>`<button class="opt" data-i="${i}"><b>${L[i]}</b><span>${t}</span></button>`).join('')}</div><div class="ex" hidden><b>정답 ${L[q.a]}</b> · ${q.ex}</div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const pick=i=>{el.dataset.revealed=1;el.querySelectorAll('.opt').forEach((o,k)=>{o.classList.remove('right','wrong','dim');if(k===q.a)o.classList.add('right');else if(k===i)o.classList.add('wrong');else o.classList.add('dim')});el.querySelector('.ex').hidden=false;el.querySelector('.award').hidden=false;stopTimer()};
+ el._pick=pick;
+ el.querySelectorAll('.opt').forEach(o=>o.onclick=()=>pick(+o.dataset.i));
+ el.querySelector('.act').onclick=()=>pick(-1);
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;mc(el)};
+}
+/* ---------- 순서 ---------- */
+function ord(el){const id=el.dataset.o,q=ORD[id];let seq=[];
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq">${q.q}</h3><div class="olist">${q.show.map(i=>`<button class="oitem" data-i="${i}"><b>?</b><span>${q.items[i]}<small></small></span></button>`).join('')}</div><div class="ex" hidden></div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const items=[...el.querySelectorAll('.oitem')];
+ const paint=()=>items.forEach(b=>{const k=seq.indexOf(+b.dataset.i);b.classList.toggle('set',k>=0);b.querySelector('b').textContent=k>=0?k+1:'?'});
+ items.forEach(b=>b.onclick=()=>{if(el.dataset.revealed)return;const i=+b.dataset.i,k=seq.indexOf(i);if(k>=0)seq.splice(k,1);else seq.push(i);paint()});
+ el.querySelector('.act').onclick=()=>{el.dataset.revealed=1;let ok=0;items.forEach(b=>{const i=+b.dataset.i,k=seq.indexOf(i);const good=k===i;if(good)ok++;b.classList.add(good?'right':'wrong');b.querySelector('b').textContent=i+1;b.querySelector('small').textContent=good?'맞음':(k<0?'안 고름':'고른 순서 '+(k+1)+'번째')});const ex=el.querySelector('.ex');ex.hidden=false;ex.innerHTML=`<b>${ok} / ${items.length} 맞음</b> · ${q.ex||""}`;el.querySelector('.award').hidden=false;stopTimer()};
+ el.querySelector('.act').textContent='채점';
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;ord(el)};
+}
+/* ---------- 분류 ---------- */
+function srt(el){const id=el.dataset.s,q=SRT[id];const place=q.items.map(()=>'p');let sel=-1;
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq" style="font-size:26px">${q.q} <span class="small">${q.hint}</span></h3><div class="pool" data-z="p"></div><div class="bins"><div class="bin" data-z="s"><h3>${q.cols.s}</h3><div class="inner"></div></div><div class="bin" data-z="d"><h3>${q.cols.d}</h3><div class="inner"></div></div></div><div class="ex" hidden></div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ const zone=z=>z==='p'?el.querySelector('.pool'):el.querySelector(`.bin[data-z="${z}"] .inner`);
+ const paint=()=>{['p','s','d'].forEach(z=>zone(z).innerHTML='');q.items.forEach((it,i)=>{const b=document.createElement('button');b.className='sitem'+(i===sel?' sel':'');b.textContent=it[0];b.dataset.i=i;if(el.dataset.revealed)b.classList.add(place[i]===it[1]?'right':'wrong');zone(place[i]).appendChild(b)});el.querySelectorAll('.pool,.bin').forEach(z=>z.classList.toggle('target',sel>=0&&!el.dataset.revealed))};
+ el.addEventListener('click',e=>{if(el.dataset.revealed)return;const it=e.target.closest('.sitem');if(it){const i=+it.dataset.i;sel=sel===i?-1:i;paint();return}const z=e.target.closest('.pool,.bin');if(z&&sel>=0){place[sel]=z.dataset.z;sel=-1;paint()}});
+ el.querySelector('.act').textContent='채점';
+ el.querySelector('.act').onclick=()=>{el.dataset.revealed=1;sel=-1;let ok=0;q.items.forEach((it,i)=>{if(place[i]===it[1])ok++});paint();const ex=el.querySelector('.ex');ex.hidden=false;ex.innerHTML=`<b>${ok} / ${q.items.length} 맞음</b> · ${q.ex||""}`;el.querySelector('.award').hidden=false;stopTimer()};
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;srt(el)};
+ paint();
+}
+/* ---------- OX ---------- */
+function ox(el){const id=el.dataset.x,q=OX[id];
+ el.innerHTML=head(q.tag,1)+`<h3 class="qq" style="font-size:24px;margin:0">${q.q} <span class="small tally"></span></h3><div class="col" style="gap:6px">${q.rows.map((r,i)=>`<div class="oxrow" data-i="${i}"><b style="font-size:18px;width:22px">${i+1}</b><p>${r[0]}<span class="why" hidden></span></p><button class="oxb" data-v="1">O</button><button class="oxb" data-v="0">X</button></div>`).join('')}</div>`+awardHTML(id);
+ fillAward(el.querySelector('.award'));
+ let n=0,ok=0,shown=0;const tally=el.querySelector('.tally');
+ const reveal=(row,v)=>{if(row.classList.contains('done'))return;const r=q.rows[+row.dataset.i];row.classList.add('done');if(v!==null){row.classList.add(v===r[1]?'right':'wrong');row.querySelector(`.oxb[data-v="${v}"]`).classList.add('pick');n++;if(v===r[1])ok++}else{row.querySelector(`.oxb[data-v="${r[1]}"]`).classList.add('pick')}const w=row.querySelector('.why');w.hidden=false;w.textContent=(r[1]?'정답 O · ':'정답 X · ')+r[2];shown++;if(n)tally.textContent=`${ok} / ${n} 맞음`;if(shown===q.rows.length){el.dataset.revealed=1;el.querySelector('.award').hidden=false;stopTimer()}};
+ el.querySelectorAll('.oxrow').forEach(row=>row.querySelectorAll('.oxb').forEach(b=>b.onclick=()=>reveal(row,+b.dataset.v)));
+ el.querySelector('.act').onclick=()=>el.querySelectorAll('.oxrow').forEach(row=>reveal(row,null));
+ el.querySelector('.rst').onclick=()=>{delete el.dataset.revealed;ox(el)};
+}
+$$('.quiz[data-q]').forEach(mc);$$('.quiz[data-o]').forEach(ord);$$('.quiz[data-s]').forEach(srt);$$('.quiz[data-x]').forEach(ox);
+
+/* ---------- 공통: 눌러서 체크하는 목록 ---------- */
+$$('.chkgrp').forEach(g=>{const items=$$('button.chk',g),done=$('.chkdone',g);items.forEach(b=>b.onclick=()=>{b.classList.toggle('on');if(done)done.hidden=!items.every(x=>x.classList.contains('on'))})});
+/* 공통: 전환 버튼 한 줄에서 하나만 켜기 */
+const segPick=(sel,attr,v)=>$$(sel+' button').forEach(b=>b.classList.toggle('on',b.dataset[attr]===v));
+
+/* ---------- 슬라이드 2: Dockerfile 없음/있음 ---------- */
+$$('#d2 .seg button').forEach(b=>b.onclick=()=>{$$('#d2 .seg button').forEach(x=>x.classList.toggle('on',x===b));$$('#d2 .lane').forEach(l=>l.hidden=l.dataset.v!==b.dataset.v)});
+
+/* ---------- 슬라이드 3: --clear-base-image ---------- */
+{const on=$('#cbiOn'),add=$('#cbiAdd'),log=$('#cbiLog');let tm=[];
+ const paint=()=>{add.hidden=!on.checked};on.onchange=paint;paint();
+ const line=(t,c)=>{const d=document.createElement('div');d.textContent=t;if(c)d.className=c;log.appendChild(d)};
+ $('#cbiRun').onclick=()=>{tm.forEach(clearTimeout);tm=[];log.innerHTML='';
+  const seq=on.checked?[['· 올라갈 코드에 Dockerfile이 있음 → buildpacks 대신 Dockerfile로 빌드'],['· --clear-base-image: 서비스에 남은 베이스 이미지 기록을 지움'],['✓ 새 리비전 배포. 베이스 이미지는 이제 FROM 줄이 정함','o']]
+   :[['· 올라갈 코드에 Dockerfile이 있음 → buildpacks 대신 Dockerfile로 빌드'],['· 서비스 설정에 buildpacks 베이스 이미지 기록이 남아 있음'],['✕ 멈춤: Missing required argument [--clear-base-image]','x']];
+  seq.forEach((s,i)=>tm.push(setTimeout(()=>line(s[0],s[1]),i*550)))}}
+
+/* ---------- 슬라이드 5: .gcloudignore와 .dockerignore ---------- */
+{const MSG={both:'두 파일 모두 .env를 뺍니다. 업로드할 때 먼저 빠지고, 로컬에서 docker build를 해도 이미지에 들어가지 않습니다.',
+  g:'이번 소스 배포에서는 업로드할 때 빠집니다. 하지만 로컬에서 docker build를 하면 .dockerignore만 거치므로 .env가 이미지 안에 들어갑니다.',
+  d:'.env가 Cloud Build까지 올라갑니다. 이미지에서는 빠지지만, 키가 든 파일이 내 컴퓨터 밖으로 나간 것입니다.',
+  none:'.env가 올라가고 COPY . . 으로 이미지 안 /app까지 들어갑니다. 이미지에 접근할 수 있는 사람은 누구나 키를 꺼낼 수 있습니다.'};
+ const set=k=>{const g=k==='both'||k==='g',d=k==='both'||k==='d';const reach=g?0:d?1:2;
+  $$('.ign .envf').forEach(e=>e.style.visibility=+e.dataset.at<=reach?'visible':'hidden');
+  const r1=$('#ign1'),r2=$('#ign2');r1.textContent=g?'✕ .env 뺌':'.env 통과';r1.className='fres '+(g?'cut':'pass');
+  r2.textContent=g?'이미 빠짐':d?'✕ .env 뺌':'.env 통과';r2.className='fres'+(g?'':d?' cut':' pass');
+  const m=$('#ignmsg');m.textContent=MSG[k];m.className='call'+(k==='both'?' green':k==='none'?' red':'');
+  segPick('#ignseg','k',k)};
+ $$('#ignseg button').forEach(b=>b.onclick=()=>set(b.dataset.k));set('both')}
+
+/* ---------- 슬라이드 7: 빌드 로그 두 형식 (예시) ---------- */
+{const LOG={a:'<span class="chg">Step 1/9 : FROM python:3.13-slim-bookworm</span>\n…\n<span class="chg">Step 2/9 : RUN apt-get update &amp;&amp; apt-get install … tesseract-ocr tesseract-ocr-kor …</span>\n…',
+  b:'<span class="chg">[1/7] FROM docker.io/library/python:3.13-slim-bookworm</span>\n…\n<span class="chg">[2/7] RUN apt-get update &amp;&amp; apt-get install … tesseract-ocr tesseract-ocr-kor …</span>\n…'};
+ const set=f=>{$('#buildlog').innerHTML=LOG[f];segPick('#logseg','f',f)};
+ $$('#logseg button').forEach(b=>b.onclick=()=>set(b.dataset.f));set('a')}
+
+/* ---------- 슬라이드 9: staging에서 사진 보내기 ---------- */
+{let img='new',sev='all',sent=false;
+ const LINES=['12월 8일 (월) 10:00 팀 회의','12월 10일 (수) 14:00 치과 예약','12월 12일 (금) 19:00 저녁 약속'];
+ const paint=()=>{segPick('#ocrImg','b',img);segPick('#ocrSev','s',sev);
+  $('#ocrChat').innerHTML=sent?'<div class="bub me"><span class="pic"></span>일정표 사진</div>':'<div class="bub sys">사진을 보내면 글자를 읽어 입력창에 넣습니다</div>';
+  $('#ocrIn').innerHTML=sent&&img==='new'?LINES.join('<br>')+' <span class="small">(예시)</span>':'<span style="color:#9AA1B0">'+(sent?'입력창이 비어 있음':'메시지 입력')+'</span>';
+  const logs=sent?(img==='new'?[['i','정보','사진 글자 읽기']]:[['e','오류','tesseract 오류']]):[];
+  const shown=logs.filter(l=>sev==='all'||l[0]==='e');
+  $('#ocrLog').innerHTML=shown.length?shown.map(l=>`<div class="lv"><span class="sev ${l[0]}">${l[1]}</span><span>${l[2]}</span></div>`).join(''):'<span class="small">'+(logs.length?'표시할 줄이 없습니다. 거르기를 풀어야 보입니다.':'아직 남은 줄이 없습니다.')+'</span>';
+  const m=$('#ocrMsg');
+  if(!sent){m.className='call';m.innerHTML='<code>OCR_ENABLED=true</code>는 섹션 2에서 staging 서비스에 넣어 두었고, 배포할 때 지워지지 않았습니다.'}
+  else if(img==='old'){m.className='call red';m.textContent='예전 이미지에는 tesseract가 없어 글자를 읽지 못하고, 로그에 tesseract 오류가 남습니다.'}
+  else if(sev==='all'){m.className='call green';m.textContent='일정 세 줄이 들어오고, 로그에는 tesseract 오류 대신 "사진 글자 읽기" 정보 줄이 남습니다.'}
+  else{m.className='call';m.textContent='섹션 2에서 심각도를 오류로 걸러 두었다면, 거르기를 풀어야 정보 줄이 보입니다.'}};
+ $$('#ocrImg button').forEach(b=>b.onclick=()=>{img=b.dataset.b;paint()});
+ $$('#ocrSev button').forEach(b=>b.onclick=()=>{sev=b.dataset.s;paint()});
+ $('#ocrSend').onclick=()=>{sent=true;paint()};$('#ocrReset').onclick=()=>{sent=false;paint()};paint()}
+
+/* ---------- 슬라이드 10: 기능을 켜는 때 ---------- */
+{const T={after:[['staging → main 머지. deploy 작업이 승인을 기다립니다. 사진 버튼은 아직 없습니다.',''],['배포 승인 → friend-agent가 tesseract가 든 새 이미지로 바뀝니다.',''],['<code>OCR_ENABLED=true</code> 추가 → 사진 버튼이 보이고, 처음부터 글자를 읽습니다.','good']],
+  before:[['<code>OCR_ENABLED=true</code>를 먼저 추가 → 이미지는 아직 예전 그대로입니다.',''],['tesseract가 없는 예전 이미지에서 사진 버튼이 먼저 보입니다. 누르면 글자를 읽지 못합니다.','bad'],['배포 승인이 끝나야 비로소 동작합니다.','']]};
+ const set=o=>{segPick('#prodseg','o',o);$('#prodtl').innerHTML=T[o].map((t,i)=>`<div class="card ${t[1]}"><b>${i+1}</b><p>${t[0]}</p></div>`).join('')};
+ $$('#prodseg button').forEach(b=>b.onclick=()=>set(b.dataset.o));set('after')}
+
+/* ---------- 슬라이드 12: 파이프라인 ---------- */
+{const PN=[[['작업 브랜치','dev · 내 컴퓨터'],['CI 테스트','게이트 ①',1],['staging 머지','staging 브랜치'],['B','sha256:3f1a…'],['friend-agent-staging','staging 반영']],
+  [['PR staging → main','상태 체크'],['CI 테스트 다시','게이트 ②',1],['main 머지','deploy 대기'],['배포 승인','게이트 ③',1],['B','sha256:9c4e…'],['friend-agent','production 반영']]];
+ const node=(n,p)=>n[0]!=='B'?`<div class="pn${n[2]?' gate':''}"><b>${n[0]}</b><span>${n[1]}</span></div>`
+  :p==='new'?`<div class="pn build chg"><b>Dockerfile로 빌드</b><span class="dg">${n[1]}</span></div>`:'<div class="pn build"><b>buildpacks로 빌드</b><span>코드만 보고 알아서</span></div>';
+ const set=p=>{segPick('#pipeseg','p',p);$('#pipe').innerHTML=PN.map((row,r)=>`<div class="prow"><div class="plabel">${r?'production까지':'staging까지'}</div>${row.map((n,k)=>(k?'<span class="pa">→</span>':'')+node(n,p)).join('')}</div>`).join('')};
+ $$('#pipeseg button').forEach(b=>b.onclick=()=>set(b.dataset.p));set('new')}
+
+/* ---------- 슬라이드 13: 과제 1 ---------- */
+{const OUT={whoami:['whoami','appuser','실행 사용자'],pwd:['pwd','/app','현재 폴더'],ls:['ls','app  requirements.txt  …','이미지에 복사된 파일 (예시)']};
+ const out=$('#t1out');out.innerHTML='<span class="ko" style="margin:0;color:#B9BFCC">명령을 누르면 결과가 여기에 나옵니다.</span>';
+ $$('#task1 .flag').forEach(f=>f.onclick=()=>{$$('#task1 .flag').forEach(x=>x.classList.toggle('on',x===f));const o=OUT[f.dataset.x];out.innerHTML=`$ docker exec friend-agent-test ${o[0]}<br><span class="chg">${o[1]}</span><span class="ko">← ${o[2]}</span>`});
+ const TALK=[['me','안녕! 나 내일 발표가 있어'],['bot','그렇구나. 무슨 발표야? 준비는 잘 돼 가?'],['me','Dockerfile 이야기를 할 거야'],['bot','멋지다. 끝나면 어땠는지 알려 줘!']];
+ let n=0,fresh=false;const chat=$('#t1chat'),msg=$('#t1msg');
+ const paint=()=>{chat.innerHTML=(n?'':`<div class="bub sys">${fresh?'새 컨테이너로 시작 · 대화 기록 없음':'컨테이너 실행 중 · 말 걸기를 눌러 보세요'}</div>`)+TALK.slice(0,n).map(t=>`<div class="bub${t[0]==='me'?' me':''}">${t[1]}</div>`).join('');
+  if(fresh){msg.className='call red';msg.textContent='방금 나눈 대화가 없습니다. 대화와 기억을 컨테이너 안 메모리에 두는데, 컨테이너는 실행할 때마다 이미지에서 새로 시작합니다.'}
+  else{msg.className='call';msg.textContent='Cloud Run에서 새 리비전을 배포할 때마다 대화가 사라지는 것도 같은 이유입니다. 새 리비전은 새 컨테이너로 시작합니다.'}};
+ $('#t1say').onclick=()=>{fresh=false;if(n<TALK.length)n+=2;paint()};
+ $('#t1re').onclick=()=>{n=0;fresh=true;paint()};paint()}
+
+/* ---------- 슬라이드 15: 과제 2 ---------- */
+{const R={min:[['이미지 ID','다름','<code>sha256:7d2e…</code> 와 <code>sha256:b41c…</code>'],['pip freeze 목록','같을 가능성이 높음','몇 분 사이에는 새 버전이 나올 틈이 적음'],['이미지 내용 전체','같지 않음','빌드 중에 만들어지는 파일과 시각이 다름']],
+  day:[['이미지 ID','다름','<code>sha256:7d2e…</code> 와 <code>sha256:5a90…</code>'],['pip freeze 목록','달라질 수 있음','그사이 새로 나온 패키지 버전이 들어감'],['이미지 내용 전체','같지 않음','파일과 시각에 패키지 버전까지 다름']]};
+ const set=g=>{segPick('#t2seg','g',g);$('#t2tab tbody').innerHTML=R[g].map(r=>`<tr><td>${r[0]}</td><td><b>${r[1]}</b><span class="small">${r[2]}</span></td></tr>`).join('')};
+ $$('#t2seg button').forEach(b=>b.onclick=()=>set(b.dataset.g));set('min')}
+
+/* ---------- 마지막 슬라이드 점수 ---------- */
+function renderFinal(){const box=$('#finalScore');const sc=S.teams.map((t,i)=>score(i));const max=Math.max(1,...sc);box.innerHTML='';S.teams.forEach((t,i)=>{const r=document.createElement('div');r.className='score-row';const n=document.createElement('span');n.textContent=t;const tr=document.createElement('div');tr.className='score-track';tr.innerHTML=`<div class="score-fill" style="width:${sc[i]/max*100}%"></div>`;const v=document.createElement('span');v.textContent=sc[i];v.style.textAlign='right';r.append(n,tr,v);box.appendChild(r)})}
+
+/* ---------- 점수판 오버레이 ---------- */
+function renderSB(){const box=$('#sbRows');if(!box)return;box.innerHTML='';S.teams.forEach((t,i)=>{const r=document.createElement('div');r.className='sbrow';const inp=document.createElement('input');inp.value=t;inp.id='team-'+i;inp.oninput=()=>{S.teams[i]=inp.value||((i+1)+'조');save();$$('.award .chip[data-t="'+i+'"]').forEach(c=>c.textContent=S.teams[i]);renderFinal()};const m=document.createElement('button');m.className='btn ghost';m.textContent='−1';m.onclick=()=>{S.adj[i]=(S.adj[i]||0)-1;save();renderSB();renderFinal()};const p=document.createElement('button');p.className='btn ghost';p.textContent='+1';p.onclick=()=>{S.adj[i]=(S.adj[i]||0)+1;save();renderSB();renderFinal()};const v=document.createElement('span');v.className='pts';v.textContent=score(i);r.append(inp,m,p,v);box.appendChild(r)})}
+$('#sbAdd').onclick=()=>{if(S.teams.length>=8)return;S.teams.push((S.teams.length+1)+'조');S.adj.push(0);save();renderSB();refreshAwards()};
+$('#sbDel').onclick=()=>{if(S.teams.length<=1)return;const k=S.teams.length-1;S.teams.pop();S.adj.pop();Object.values(S.aw).forEach(a=>{const j=a.indexOf(k);if(j>=0)a.splice(j,1)});save();renderSB();refreshAwards()};
+{let armed=false;$('#sbReset').onclick=()=>{if(!armed){armed=true;$('#sbConfirm').hidden=false;setTimeout(()=>{armed=false;$('#sbConfirm').hidden=true},3000);return}armed=false;$('#sbConfirm').hidden=true;S.aw={};S.adj=S.teams.map(()=>0);save();renderSB();refreshAwards()}}
+
+/* ---------- 덱 엔진 ---------- */
+const slides=$$('.slide'),N=slides.length;let cur=0;
+/* #presenter 로 열린 창 = 발표자 노트 창 (시계, 지금 슬라이드, 다음 슬라이드, 노트) */
+const POP=/presenter/.test(location.hash);
+function renderNext(){const box=$('#nextCanvas'),wrap=$('#nextPrev');if(!box)return;box.innerHTML='';
+ if(!document.body.classList.contains('pres')||cur>=N-1){wrap.hidden=cur>=N-1;return}wrap.hidden=false;
+ const c=slides[cur+1].cloneNode(true);c.removeAttribute('id');c.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));c.querySelectorAll('aside').forEach(a=>a.remove());c.classList.add('on');box.appendChild(c);
+ box.style.transform='scale('+(wrap.clientWidth/1280||0.28)+')'}
+slides.forEach((s,i)=>{const f=document.createElement('div');f.className='foot';f.innerHTML=`<span>섹션 6~7 · Dockerfile로 다시 배포하기</span><span>${i+1} / ${N}</span>`;const a=s.querySelector('aside.notes');s.insertBefore(f,a)});
+const canvas=$('#canvas'),stage=$('#stage');
+const fit=()=>{const s=Math.min(stage.clientWidth/1280,stage.clientHeight/720);canvas.style.setProperty('--s',Math.max(.1,s))};
+const ro=new ResizeObserver(fit);ro.observe(stage);
+const noteOf=i=>{const a=slides[i].querySelector('aside.notes');const t=a?a.textContent.trim():'';if(!READER)return t;
+ const q=slides[i].querySelector('.quiz');if(q&&!q.dataset.revealed)return '답을 고르거나 채점하면 해설이 나옵니다.';
+ /* 발표자에게만 해당하는 괄호 지시와 문장(조별 진행, 점수, 타이머)은 뺀다 */
+ return t.replace(/\s*\([^)]*(클릭|눌러|누르|보여|켜고|켰다|키로|타이머|상태|강조|시연)[^)]*\)/g,'').split('\n').map(line=>line.split(/(?<=[.!?])\s+/).filter(s=>!/조별|점수|타이머|맞힌 조|발표자가|외치게|부르게|상의하고|답을 모은/.test(s)).join(' ')).filter(Boolean).join('\n').replace(/다시 짚어 주세요/g,'기억해 두세요')};
+function go(i){i=Math.max(0,Math.min(N-1,i));const moved=i!==cur;if(moved)stopTimer();slides[cur].classList.remove('on');cur=i;slides[cur].classList.add('on');if(READER)document.body.style.backgroundColor=getComputedStyle(slides[cur]).backgroundColor;
+ if(moved&&!READER){const qz=slides[cur].querySelector('.quiz');if(qz&&!qz.dataset.revealed)startTimer(qz.querySelector('.tleft'))}
+ $('#count').textContent=(cur+1)+' / '+N;$('#bar').style.width=((cur+1)/N*100)+'%';
+ $('#notes').textContent=noteOf(cur);$('#snotes').textContent=noteOf(cur);$('#snow').textContent=(cur+1)+'. '+slides[cur].dataset.title;$('#snext').textContent=cur<N-1?'다음: '+(cur+2)+'. '+slides[cur+1].dataset.title:'마지막 슬라이드';
+ if(!POP){try{history.replaceState(null,'','#slide-'+(cur+1))}catch(e){}}
+ renderNext();if(typeof schedulePop==='function')schedulePop();
+ post({t:'go',i:cur});
+ if(!clockOn&&!clockStarted&&cur>0)clockStart();
+ if(slides[cur].contains($('#finalScore')))renderFinal()}
+const fromHash=()=>{if(POP)return 0;const m=/^#slide-(\d+)$/.exec(location.hash);return m?+m[1]-1:0};
+window.addEventListener('hashchange',()=>{if(POP||!/^#slide-\d+$/.test(location.hash)){if(!POP){try{history.replaceState(null,'','#slide-'+(cur+1))}catch(e){}}return}const i=fromHash();if(i!==cur)go(i)});
+
+/* 시계 */
+let clockOn=false,clockStarted=false,t0=0,acc=0,ci=null;
+const clockShow=()=>{const s=Math.floor((acc+(clockOn?Date.now()-t0:0))/1000);$('#clk').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function clockStart(){clockOn=true;clockStarted=true;t0=Date.now();ci=setInterval(clockShow,500);$('#clkgo').textContent='멈춤'}
+function clockStop(){acc+=Date.now()-t0;clockOn=false;clearInterval(ci);$('#clkgo').textContent='시작';clockShow()}
+$('#clkgo').onclick=()=>clockOn?clockStop():clockStart();
+$('#clkre').onclick=()=>{if(clockOn)clockStop();acc=0;clockShow()};
+
+/* 툴바와 오버레이 */
+const tog=(cls,btn)=>{const on=document.body.classList.toggle(cls);$(btn).classList.toggle('on',on);setTimeout(()=>{fit();renderNext()},0)};
+/* P: 빈 새 창에 발표자 화면(시계, 지금 슬라이드, 다음 슬라이드, 노트)을 이 창이 직접 그린다.
+   이 창은 청중 화면(전체 화면). 새 창이 막히면 이 창 오른쪽에 노트 */
+let popWin=null,popDoc=null,popMO=null,popIv=null,popT=null;
+const popOK=()=>!!(popWin&&!popWin.closed&&popDoc);
+const cloneSlide=s=>{const c=s.cloneNode(true);c.removeAttribute('id');c.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));c.querySelectorAll('aside').forEach(a=>a.remove());c.classList.add('on');return c};
+const POPCSS=`body{overflow:hidden;background:#15181F}
+#pp *{animation:none!important;transition:none!important}
+#pp{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 380px}
+#ppL{display:flex;flex-direction:column;padding:16px;gap:12px;min-width:0;min-height:0}
+#ppCur{position:relative;flex:1;min-height:0}
+#ppCurC{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;background:var(--bg);box-shadow:0 0 0 3px var(--gate)}
+#ppCurC .slide,#nextCanvas .slide{display:flex}
+#ppBar{display:flex;gap:10px;align-items:center;color:#E4E7EE;flex-wrap:wrap}
+#ppBar button,#ppR .clock button{font-size:14px;font-weight:700;padding:7px 12px;border-radius:8px;border:1px solid #3A3F4B;background:#1F232C;color:#E4E7EE;cursor:pointer}
+#ppCount{font-size:15px;font-weight:700;min-width:64px;text-align:center}
+#ppHint{font-size:13px;color:#8A90A0}
+#ppR{background:#1B1E25;color:#E4E7EE;padding:16px 18px;display:flex;flex-direction:column;gap:12px;border-left:1px solid #3A3F4B;min-height:0}
+#ppR .clock{display:flex;align-items:center;gap:10px;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+#ppR .lbl{font-size:13px;color:#8A90A0;font-weight:700}
+#ppNow{font-size:17px;font-weight:700}
+#ppNotes{font-size:18px;line-height:1.7;white-space:pre-line;flex:1;overflow:auto;min-height:120px}
+#ppNext{font-size:15px;color:#B9BFCC;border-top:1px solid #3A3F4B;padding-top:10px}`;
+function renderPop(){if(!popOK())return;const d=popDoc;
+ const box=d.getElementById('ppCurC'),wrap=d.getElementById('ppCur');box.innerHTML='';box.appendChild(d.importNode(cloneSlide(slides[cur]),true));
+ const s=Math.min(wrap.clientWidth/1280,wrap.clientHeight/720)||0.5;box.style.transform='scale('+s+')';box.style.left=Math.max(0,(wrap.clientWidth-1280*s)/2)+'px';
+ const nb=d.getElementById('nextCanvas'),nw=d.getElementById('nextPrev');nb.innerHTML='';nw.hidden=cur>=N-1;
+ if(cur<N-1){nb.appendChild(d.importNode(cloneSlide(slides[cur+1]),true));nb.style.transform='scale('+(nw.clientWidth/1280||0.28)+')'}
+ d.getElementById('ppNotes').textContent=noteOf(cur);d.getElementById('ppNow').textContent=(cur+1)+'. '+slides[cur].dataset.title;
+ d.getElementById('ppNext').textContent=cur<N-1?'다음: '+(cur+2)+'. '+slides[cur+1].dataset.title:'마지막 슬라이드';
+ d.getElementById('ppCount').textContent=(cur+1)+' / '+N;popClock()}
+function popClock(){if(!popOK())return;popDoc.getElementById('ppClk').textContent=$('#clk').textContent;popDoc.getElementById('ppGo').textContent=clockOn?'멈춤':'시작'}
+const schedulePop=()=>{if(!popOK())return;clearTimeout(popT);popT=setTimeout(renderPop,40)};
+function closePop(msg){clearInterval(popIv);if(popMO)popMO.disconnect();popWin=popDoc=popMO=null;if(document.body.classList.contains('aud'))aud();if(msg)toast(msg)}
+function presenter(){if(POP)return;
+ if(document.body.classList.contains('pres')){tog('pres','#bPres');return}
+ if(popOK()){try{popWin.focus()}catch(e){}return}
+ let w=null,d=null;try{w=window.open('','df-deck-presenter','popup=yes,width=1240,height=780');d=w&&w.document}catch(e){d=null}
+ if(!w||!d){try{w&&w.close()}catch(e){}tog('pres','#bPres');toast('새 창을 열 수 없어 이 창 오른쪽에 발표자 노트를 표시합니다');return}
+ const font=$('link[href*="fonts.googleapis.com/css2"]');
+ d.open();d.write('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>발표자 노트</title>'+(font?'<link rel="stylesheet" href="'+font.href+'">':'')+'<style>'+$('#deckcss').textContent+POPCSS+'</style></head><body><div id="pp"><div id="ppL"><div id="ppCur"><div id="ppCurC"></div></div><div id="ppBar"><button data-a="prev">←</button><span id="ppCount"></span><button data-a="next">→</button><span id="ppHint">지금 슬라이드를 직접 눌러 퀴즈·장치를 조작하면 청중 화면도 같이 바뀝니다.</span></div></div><div id="ppR"><div class="clock"><span id="ppClk">00:00</span><button data-a="clk" id="ppGo">멈춤</button><button data-a="clkre">초기화</button></div><div><div class="lbl">지금</div><div id="ppNow"></div></div><div class="lbl">발표자 노트</div><div id="ppNotes"></div><div id="ppNext"></div><div id="nextPrev"><div id="nextCanvas"></div></div></div></div></body></html>');d.close();
+ popWin=w;popDoc=d;
+ /* 새 창의 지금 슬라이드를 누르면 같은 자리의 실제 요소를 이 창에서 누른다 */
+ d.getElementById('ppCur').addEventListener('click',e=>{e.preventDefault();const sec=d.querySelector('#ppCurC .slide');let t=e.target;const p=[];while(t&&t!==sec){const par=t.parentElement;if(!par)return;p.unshift([...par.children].indexOf(t));t=par}if(t!==sec)return;let el=slides[cur];for(const k of p){el=el&&el.children[k]}if(el)el.click();schedulePop()});
+ d.getElementById('ppBar').addEventListener('click',e=>{const a=e.target.closest('button')&&e.target.closest('button').dataset.a;if(a==='prev')go(cur-1);if(a==='next')go(cur+1)});
+ d.getElementById('ppR').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a==='clk'){clockOn?clockStop():clockStart()}if(b.dataset.a==='clkre')$('#clkre').click();popClock()});
+ d.addEventListener('keydown',e=>onKey(e,true));
+ w.addEventListener('resize',schedulePop);
+ popMO=new MutationObserver(schedulePop);popMO.observe(canvas,{subtree:true,childList:true,attributes:true,characterData:true});
+ if(!clockOn)clockStart();
+ if(!document.body.classList.contains('aud'))aud();
+ try{if(!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}
+ toast('발표자 노트를 새 창에 열었습니다. 이 창은 청중 화면입니다 (H: 툴바)');
+ setTimeout(renderPop,60);setTimeout(renderPop,600);
+ popIv=setInterval(()=>{if(!popWin||popWin.closed){closePop('발표자 노트 창이 닫혔습니다');return}popClock()},1000)}
+const openOv=id=>{const o=$(id);o.hidden=false;if(id==='#ovSync'){syncStat();return}if(id==='#ovList'){const box=$('#ovItems');box.innerHTML='';slides.forEach((s,i)=>{const b=document.createElement('button');b.className=(i===cur?'cur ':'')+(s.dataset.quiz?'q':'');const n=document.createElement('b');n.textContent=i+1;b.append(n,document.createTextNode(s.dataset.title));b.onclick=()=>{o.hidden=true;go(i)};box.appendChild(b)})}else renderSB()};
+$$('.ov').forEach(o=>{o.addEventListener('click',e=>{if(e.target===o||e.target.closest('[data-close]'))o.hidden=true})});
+$('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
+$('#bNotes').onclick=()=>tog('shownotes','#bNotes');$('#bPres').onclick=presenter;
+$('#bScore').onclick=()=>openOv('#ovScore');$('#bList').onclick=()=>openOv('#ovList');$('#openScore').onclick=()=>openOv('#ovScore');
+const full=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+$('#bFull').onclick=full;
+$$('#road tbody tr').forEach(tr=>tr.onclick=()=>{const t=document.getElementById(tr.dataset.go);go(slides.indexOf(t))});
+/* 마우스로 누른 버튼은 포커스를 풀어 스페이스·방향키가 슬라이드 이동에 쓰이게 */
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail>0)setTimeout(()=>b.blur(),0)});
+function onKey(e,fromPop){const t=e.target;if(t.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;if(e.ctrlKey||e.metaKey||e.altKey)return;
+ const ovOpen=$$('.ov').find(o=>!o.hidden);if(e.key==='Escape'){if(ovOpen)ovOpen.hidden=true;return}if(ovOpen)return;
+ const k=e.key;if(fromPop&&/^[nNpPfF]$/.test(k))return;if(READER&&/^[pPsShH]$/.test(k))return;
+ if(['ArrowRight','PageDown',' '].includes(k)){e.preventDefault();go(cur+1)}
+ else if(['ArrowLeft','PageUp'].includes(k)){e.preventDefault();go(cur-1)}
+ else if(k==='Home')go(0);else if(k==='End')go(N-1);
+ else if(k==='n'||k==='N')tog('shownotes','#bNotes');
+ else if(k==='p'||k==='P')presenter();
+ else if(k==='s'||k==='S')openOv('#ovScore');
+ else if(k==='o'||k==='O')openOv('#ovList');
+ else if(k==='f'||k==='F')full();
+ else if(k==='h'||k==='H')aud();
+ else if(/^[a-dA-D]$/.test(k)){const q=slides[cur].querySelector('.quiz[data-q]');if(q){const o=q.querySelectorAll('.opt')[L.indexOf(k.toUpperCase())];if(o)o.click()}}
+}
+document.addEventListener('keydown',e=>onKey(e,false));
+/* 청중 화면: 툴바·노트·발표자 보기 숨기기 */
+let toastT=null;const toast=t=>{const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)};
+function aud(){const on=document.body.classList.toggle('aud');setTimeout(fit,0);if(on)toast('청중 화면: H 키를 다시 누르면 툴바가 돌아옵니다')}
+$('#bAud').onclick=aud;
+/* 퀴즈를 '다시' 누르면 타이머도 처음부터 */
+document.addEventListener('click',e=>{if(READER||!e.target.closest('.rst'))return;const qz=slides[cur].querySelector('.quiz');if(qz&&!qz.dataset.revealed)startTimer(qz.querySelector('.tleft'))});$('#bSync').onclick=()=>openOv('#ovSync');
+
+/* 두 창 동기화 */
+const pathOf=el=>{const p=[];while(el&&el!==canvas){const par=el.parentElement;if(!par)return null;p.unshift([...par.children].indexOf(el));el=par}return el===canvas?p:null};
+const elOf=p=>{let el=canvas;for(const k of p){if(!el)return null;el=el.children[k]}return el||null};
+const applyRemote=fn=>{sync.remote=true;try{fn()}finally{sync.remote=false}};
+const isLinked=()=>Date.now()-sync.last<9000;
+function syncStat(){const linked=isLinked();$('#syncBadge').hidden=!linked;const st=$('#syncStat');if(!st)return;
+ if(!sync.ch){st.textContent='이 브라우저에서는 두 창 연결을 쓸 수 없습니다.';st.style.background='#FBEDEC';st.style.color='var(--bad)';return}
+ st.textContent=linked?'다른 창과 연결되어 있습니다.':'아직 연결된 창이 없습니다. 같은 링크를 새 창에서 열어 보세요.';st.style.background=linked?'#EAF5F0':'#F0F1F4';st.style.color=linked?'var(--good)':'var(--sub)'}
+canvas.addEventListener('click',e=>{if(sync.remote)return;const t=e.target;
+ if(t.closest('.award'))return; /* 점수는 score 메시지로 따로 맞춘다 */
+ if(t.tagName!=='INPUT'&&t.closest('label'))return; /* 라벨 클릭은 뒤따르는 input 클릭만 보낸다 */
+ const p=pathOf(t);if(!p)return;const m={t:'click',p};sync.log.push(m);post(m)},true);
+canvas.addEventListener('input',e=>{if(sync.remote||!e.target.isContentEditable)return;const p=pathOf(e.target);if(!p)return;const m={t:'text',p,v:e.target.textContent};sync.log=sync.log.filter(a=>!(a.t==='text'&&a.p.join()===p.join()));sync.log.push(m);post(m)});
+const replay=a=>{const el=elOf(a.p);if(!el)return;if(a.t==='text')el.textContent=a.v;else el.click()};
+if(sync.ch)sync.ch.onmessage=ev=>{const m=ev.data;if(!m||m.from===sync.id)return;const was=isLinked();sync.last=Date.now();if(!was)syncStat();
+ if(m.t==='go'){if(m.i!==cur)applyRemote(()=>go(m.i))}
+ else if(m.t==='click'||m.t==='text'){sync.log.push(m);applyRemote(()=>replay(m))}
+ else if(m.t==='score'){S=m.S;applyRemote(()=>{refreshAwards();renderSB();renderFinal()})}
+ else if(m.t==='hello'){post({t:'state',to:m.from,i:cur,log:sync.log,S})}
+ else if(m.t==='state'&&m.to===sync.id&&!sync.got){sync.got=true;if(sync.log.length)return;
+  applyRemote(()=>{m.log.forEach(a=>{const el=elOf(a.p);if(a.t==='click'&&el&&el.closest('.tbtn'))return;replay(a)});sync.log=m.log.slice();if(m.S){S=m.S;refreshAwards()}stopTimer();go(m.i)})}
+};
+setInterval(()=>{post({t:'ping'});syncStat()},3000);
+
+if(READER){const by=$('.byline');by.contentEditable='false';canvas.addEventListener('click',()=>setTimeout(()=>{$('#notes').textContent=noteOf(cur)},60));
+ $('#tools .hint').textContent='←/→ 또는 스페이스로 넘기기 · 퀴즈는 A~D 키로도 고를 수 있습니다';}
+if(POP){document.body.classList.add('pres','popup');document.title='발표자 노트 · '+document.title;clockStart()}
+new ResizeObserver(()=>renderNext()).observe($('#nextPrev'));
+fit();slides[0].classList.add('on');cur=0;go(fromHash());renderFinal();clockShow();
+sync.ready=true;post({t:'hello'});
+}
+</script>
